@@ -1421,6 +1421,20 @@ h1 {
   }
   .wb-hero {
     padding: 16px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .wb-chips {
+    justify-items: start;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .wb-state,
+  .wb-mode-chip,
+  .wb-setpoint-chip {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .wb-energy {
     grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
