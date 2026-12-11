@@ -159,11 +159,11 @@ public class ChargingStatusController {
     @ResponseBody
     public ApiResponse<Void> resetToAutomaticMode(@RequestParam(name = "force", defaultValue = "false") boolean force) {
         try {
-            boolean ok = batteryManagementService.resetToAutomaticMode(force); // Setpoint=0W + flags
+            boolean ok = batteryManagementService.returnToConfiguredControl(force);
             if (ok) {
                 batteryManagementService.setManualIdleActive(false);
-                log.info("Handed back to Energy Manager (setpoint=0W)");
-                return new ApiResponse<>(true, HttpStatus.OK, "Returned to EM (setpoint=0W)", null);
+                log.info("Returned to configured control, including night discharge protection");
+                return new ApiResponse<>(true, HttpStatus.OK, "Returned to configured automatic/night control", null);
             } else {
                 log.warn("Hand-back to Energy Manager failed");
                 return new ApiResponse<>(false, HttpStatus.BAD_GATEWAY, "Failed to return to EM", null);
@@ -179,9 +179,9 @@ public class ChargingStatusController {
     public ApiResponse<Void> resetToIdleMode() {
         try {
             // Idle = manual control + 1 W setpoint + UI flag
-            batteryManagementService.activateManualOperatingMode(); // No-op kept for backward compatibility
             boolean ok = batteryManagementService.pauseWithTinySetpoint(); // neutralizes setpoint
             if (ok) {
+                batteryManagementService.setForcedChargingActive(false);
                 batteryManagementService.setManualIdleActive(true);
                 batteryManagementService.startManualIdleHold();
                 log.info("Reset to idle mode.");
@@ -298,7 +298,12 @@ public class ChargingStatusController {
         status.put("manualIdleActive", manualIdle);                   // explicit flag for UI polling
         status.put("nightChargingIdle", chargingUtils.isNightChargingIdle());
         status.put("nightIdleActive", batteryManagementService.isNightIdleActive());
+        status.put("nightWindowActive", ChargingUtils.isNight(System.currentTimeMillis()));
+        status.put("scheduledChargingActive", batteryManagementService.isScheduleOwnerActive());
         status.put("nightHandbackPending", batteryManagementService.isNightHandbackPending());
+        status.put("automaticHandbackPending", batteryManagementService.isAutomaticHandbackPending());
+        status.put("operatingModeControlEnabled", batteryManagementService.isOperatingModeControlEnabled());
+        status.put("operatingMode", batteryStatus != null ? batteryStatus.getOperatingMode() : null);
         status.put("isCharging", batteryManagementService.isForcedChargingActive());
         Double currentPrice = marketPriceService.getCurrentlyValidPrice();
         status.put("currentPrice", currentPrice);
@@ -355,9 +360,6 @@ public class ChargingStatusController {
                     }
 
                     // User-selected idle must override any active charging state.
-                    // No-op retained for compatibility
-                    batteryManagementService.activateManualOperatingMode();
-
                     boolean ok = batteryManagementService.pauseWithTinySetpoint();
                     if (ok) {
                         batteryManagementService.setForcedChargingActive(false);
@@ -374,7 +376,7 @@ public class ChargingStatusController {
                 case "standard": {
                     // Frontend requests must always take priority over active holds.
                     boolean force = true;
-                    boolean ok = batteryManagementService.resetToAutomaticMode(force);
+                    boolean ok = batteryManagementService.returnToConfiguredControl(force);
                     if (ok) {
                         batteryManagementService.setManualIdleActive(false);
                         log.info("Switched to standard mode (EM control) force={}", force);
@@ -429,10 +431,10 @@ public class ChargingStatusController {
 
                 case "stop": {
                     // Explicit user stop -> always force=true
-                    boolean ok = batteryManagementService.resetToAutomaticMode(true);
+                    boolean ok = batteryManagementService.returnToConfiguredControl(true);
                     if (ok) {
                         batteryManagementService.setManualIdleActive(false);
-                        log.info("Charging stopped (handed back to EM, setpoint=1W)");
+                        log.info("Charging stopped (handed back to EM)");
                         return new ApiResponse<>(true, HttpStatus.OK, "Charging stopped (EM control)", null);
                     } else {
                         log.warn("Stopping charge failed (EM hand-back failed)");

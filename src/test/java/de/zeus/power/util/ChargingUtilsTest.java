@@ -52,7 +52,8 @@ class ChargingUtilsTest {
     void calculatesHourlyPeriodsFromWattHoursAndChargingPower() {
         assertEquals(8000, utils.calculateRequiredCapacity(10));
         assertEquals(2, utils.calculateRequiredPeriods(8000, 24));
-        assertEquals(1, utils.calculateRequiredPeriods(4600, 24));
+        assertEquals(1, utils.calculateRequiredPeriods(4140, 24));
+        assertEquals(2, utils.calculateRequiredPeriods(4600, 24));
         assertEquals(0, utils.calculateRequiredPeriods(0, 24));
         assertEquals(1, utils.calculateRequiredPeriods(8000, 1));
         assertEquals(2, utils.calculateDynamicMaxChargingPeriods(8, 1.0, 0));
@@ -97,6 +98,68 @@ class ChargingUtilsTest {
         Optional<ChargingSchedule> decision = utils.shouldWaitForCheaperWindow(current, future, bms);
 
         assertTrue(decision.isEmpty(), "Should not wait if RSOC projection violates safety floor");
+    }
+
+    @Test void currentHouseholdLoadPreventsWaitingAfterAFlatHistory() {
+        long now = System.currentTimeMillis();
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setConsumptionW(4000);
+        when(bms.getCurrentBatteryStatus()).thenReturn(status);
+        when(bms.getRelativeStateOfCharge()).thenReturn(50);
+        when(bms.getRsocHistory()).thenReturn(List.of(Map.entry(now - 600_000, 50), Map.entry(now, 50)));
+        var current = schedule(now, now + 3_600_000, 40);
+        var later = schedule(now + 3_600_000, now + 10_800_000, 10);
+        assertTrue(utils.shouldWaitForCheaperWindow(current, List.of(later), bms).isEmpty());
+        assertTrue(utils.projectRsocAt(now + 3_600_000, 50, bms) <= 10);
+    }
+
+    @Test void recentFastDischargeIsNotHiddenByEarlierCharging() {
+        long now = System.currentTimeMillis();
+        var history = List.of(Map.entry(now - 3_600_000, 30), Map.entry(now - 600_000, 50), Map.entry(now, 40));
+        assertTrue(utils.estimateRsocAt(now + 30 * 60_000, 40, history) <= 11);
+    }
+
+    @Test void energyLostBetweenCheapWindowsCanMakeWaitingInfeasible() {
+        long now = System.currentTimeMillis();
+        when(bms.getRelativeStateOfCharge()).thenReturn(30);
+        var current = schedule(now, now + 3_600_000, 40);
+        var first = schedule(now + 600_000, now + 4_200_000, 10);
+        var muchLater = schedule(now + 10 * 3_600_000, now + 11 * 3_600_000, 10);
+        // Raw energy in the two windows is sufficient; the intervening household demand makes it insufficient.
+        assertTrue(utils.shouldWaitForCheaperWindow(current, List.of(first, muchLater), bms).isEmpty());
+    }
+
+    @Test void quarterHourCapacityIncludesChargingLossesAndOverlapsAreNotDoubleCounted() {
+        long now = System.currentTimeMillis();
+        assertEquals(1035, utils.deliverableWh(now, now + 900_000), 0.1);
+        when(bms.getRelativeStateOfCharge()).thenReturn(50);
+        var current = schedule(now, now + 3_600_000, 40);
+        var shortWindow = schedule(now + 60_000, now + 960_000, 10);
+        assertTrue(utils.shouldWaitForCheaperWindow(current, List.of(shortWindow, shortWindow), bms).isEmpty());
+    }
+
+    @Test void targetReachedAtNightHandsBackWhenQuietHoursAreDisabled() {
+        when(bms.getRelativeStateOfCharge()).thenReturn(90);
+        long night = java.time.ZonedDateTime.now().withHour(NightConfig.getNightStartHour()).toInstant().toEpochMilli();
+        utils.handleAutomaticModeTransition(night);
+        org.mockito.Mockito.verify(bms).resetToAutomaticMode();
+    }
+
+    @Test void quietHoursDoNotTemporarilyHandBackBeforeTheHoldTickPauses() {
+        when(bms.getRelativeStateOfCharge()).thenReturn(90);
+        inject(utils, "nightChargingIdle", true);
+        long night = java.time.ZonedDateTime.now().withHour(NightConfig.getNightStartHour()).toInstant().toEpochMilli();
+        utils.handleAutomaticModeTransition(night);
+        org.mockito.Mockito.verify(bms, org.mockito.Mockito.never()).resetToAutomaticMode();
+    }
+
+    @Test void solarDeferralRequiresEnoughGridChargingTimeAfterTheDelay() {
+        long now = System.currentTimeMillis();
+        when(bms.getRelativeStateOfCharge()).thenReturn(55);
+        var window = schedule(now, now + 3_600_000, 30);
+        assertTrue(utils.canDeferChargingUntil(now + 60_000, List.of(window), bms));
+        assertFalse(utils.canDeferChargingUntil(now + 30 * 60_000, List.of(window), bms));
+        assertFalse(utils.canDeferChargingUntil(now + 3_600_000, List.of(window), bms));
     }
 
     private ChargingSchedule schedule(long start, long end, double price) {

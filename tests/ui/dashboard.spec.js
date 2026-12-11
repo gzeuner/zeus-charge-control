@@ -329,12 +329,30 @@ test("night idle can be disabled while the battery is unavailable", async ({
   await page.locator("#nightChargingBtn").click();
   await expect(page.locator("#actionNotice")).toHaveAttribute("role", "alert");
   await expect(page.locator("#actionNotice")).toContainText(
-    "an die Batterie wird wiederholt",
+    "Automatik ist noch nicht bestätigt",
   );
   await expect(page.locator("#nightChargingBtn")).toHaveAttribute(
     "aria-checked",
     "false",
   );
+});
+
+test("actual manual operating mode is visible during planned charging", async ({
+  page,
+}) => {
+  await page.route("**/current-status", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ json: { ...data, operatingMode: "1" } });
+  });
+  await openDashboard(page);
+  await expect(page.locator("#modeStatus")).toHaveText("Manuell");
+  await expect(page.locator("#automaticBtn")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await openDashboard(page, "en");
+  await expect(page.locator("#modeStatus")).toHaveText("Manual");
 });
 
 test("missing battery, empty prices and plans remain clear and recover without reload", async ({

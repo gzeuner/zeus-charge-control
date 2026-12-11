@@ -1,38 +1,150 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="license" content="Apache-2.0">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="license" content="Apache-2.0" />
     <title>License Terms</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body>
-<div class="container mt-5">
-    <h1>License Terms</h1>
-
-    <p>
-        This software is provided under the <strong>Apache License, Version 2.0</strong>.
-        You may use, copy, modify, and redistribute it under the terms of that license.
-        The software is provided "as is" without warranties.
-        The license is available at
-        <a href="https://www.apache.org/licenses/LICENSE-2.0">https://www.apache.org/licenses/LICENSE-2.0</a>.
-    </p>
-
-    <p>
-        This product includes components from the
-        <a href="https://spring.io/projects/spring-boot">Spring Boot project</a>,
-        which are also licensed under Apache License 2.0.
-    </p>
-
-    <h3 class="mt-4">Included Open-Source Resources</h3>
-    <ul>
-        <li><strong>Bootstrap 5.3.8</strong> – <a href="https://getbootstrap.com">https://getbootstrap.com</a> (MIT)</li>
-        <li><strong>Font Awesome Free 7.3.1</strong> – <a href="https://fontawesome.com">https://fontawesome.com</a> (MIT)</li>
-        <li><strong>Chart.js 4.6.1</strong> – <a href="https://www.chartjs.org/">https://www.chartjs.org/</a> (MIT)</li>
-        <li><strong>Luxon 3.7.2</strong> – <a href="https://moment.github.io/luxon/">https://moment.github.io/luxon/</a> (MIT)</li>
-        <li><strong>chartjs-adapter-luxon 1.3.1</strong> – Adapter for time axes (MIT)</li>
-        <li><strong>Roboto Font</strong> – <a href="https://fonts.google.com/specimen/Roboto">Google Fonts</a> (Apache License 2.0)</li>
-    </ul>
-</div>
-</body>
+    <link
+      rel="stylesheet"
+      href="src/main/resources/static/css/bootstrap.min.css"
+    />
+    <link rel="stylesheet" href="src/main/resources/static/css/darkmode.css" />
+    <script>
+      try {
+        const t = localStorage.getItem("chargeControlTheme");
+        if (["default", "dark", "energy", "solar", "ember"].includes(t))
+          document.documentElement.dataset.theme = t;
+      } catch (_) {}
+    </script>
+  </head>
+  <body>
+    <main class="license-document panel">
+      <a href="license_de.html">Deutsch</a>
+      <h1>License Terms</h1>
+      <p>
+        <strong>Zeus Charge Control 4.0.0</strong><br />Updated: 11 December
+        2026 · Java 21 · Spring Boot 4.1.2
+      </p>
+      <p>
+        Zeus Charge Control 4.0.0 is provided under the Apache License, Version
+        2.0. Use, copying, modification and redistribution are governed by that
+        licence. The software is provided without warranties; the respective
+        original licence texts govern.
+      </p>
+      <p>
+        <a
+          href="src/main/resources/static/vendor-licenses/zeus-charge-control.txt"
+          >Project licence: Apache License 2.0</a
+        >
+        · <a href="https://github.com/gzeuner/zeus-charge-control">GitHub</a>
+      </p>
+      <h2>Locally bundled browser resources</h2>
+      <ul>
+        <li>
+          <strong>Bootstrap 5.3.9</strong> · MIT ·
+          <a href="src/main/resources/static/vendor-licenses/bootstrap.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>Font Awesome Free 7.3.1</strong> · CSS: MIT · Font: SIL OFL
+          1.1 ·
+          <a
+            href="src/main/resources/static/vendor-licenses/fortawesomefontawesome-free.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>Chart.js 4.6.1</strong> · MIT ·
+          <a href="src/main/resources/static/vendor-licenses/chart.js.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>Luxon 3.7.2</strong> · MIT ·
+          <a href="src/main/resources/static/vendor-licenses/luxon.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>chartjs-adapter-luxon 1.3.1</strong> · MIT ·
+          <a
+            href="src/main/resources/static/vendor-licenses/chartjs-adapter-luxon.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>Roboto 3.009</strong> · SIL OFL 1.1 ·
+          <a href="src/main/resources/static/vendor-licenses/roboto.txt"
+            >Original licence</a
+          >
+        </li>
+      </ul>
+      <p>
+        CSS, JavaScript, fonts and licence texts are served locally. Loading
+        this page requires no CDN.
+      </p>
+      <h2>Key Java components</h2>
+      <p>
+        Java dependencies are bundled in the executable JAR. This overview lists
+        key components; further dependencies and their notices are part of the
+        respective artifacts.
+      </p>
+      <ul>
+        <li>
+          <strong
+            >Spring Boot 4.1.2 · Spring Framework 7.0.10 · Spring Data JPA 4.1.2
+            · Spring Retry 2.0.13</strong
+          >
+          · Apache License 2.0 ·
+          <a
+            href="https://github.com/spring-projects/spring-boot/blob/v4.1.2/LICENSE.txt"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>Apache Tomcat 11.0.27 · Apache HttpClient 5.6.5</strong> ·
+          Apache License 2.0 ·
+          <a href="https://www.apache.org/licenses/LICENSE-2.0"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong
+            >Jackson 3.1.7 · Thymeleaf 3.1.5.RELEASE · Hibernate ORM
+            7.4.13.Final</strong
+          >
+          · Apache License 2.0 ·
+          <a href="https://www.apache.org/licenses/LICENSE-2.0"
+            >Original licence</a
+          >
+        </li>
+        <li>
+          <strong>H2 2.4.240</strong> · MPL 2.0 / EPL 1.0 ·
+          <a href="https://h2database.com/html/license.html"
+            >Licence and source</a
+          >
+        </li>
+      </ul>
+      <p>
+        H2 is used as an unmodified dependency under MPL 2.0 or EPL 1.0 and is
+        provided without warranties. The original licence contains the full
+        terms and liability notices.
+      </p>
+      <h2>Interfaces and data sources</h2>
+      <p>
+        Sonnen API v2 for the battery; aWATTar and Tibber for electricity
+        prices; optional Open-Meteo forecasts. The KOSTAL Modbus integration is
+        read-only. Optional ETREL INCH wallbox control over Modbus is
+        experimental. External services have their own terms of use.
+      </p>
+      <p>
+        This independent project is not affiliated with sonnen, aWATTar, Tibber,
+        Open-Meteo, KOSTAL or ETREL. Product and trade names belong to their
+        respective owners.
+      </p>
+      <a class="secondary-button" href="README.md">Back to overview</a>
+    </main>
+  </body>
 </html>

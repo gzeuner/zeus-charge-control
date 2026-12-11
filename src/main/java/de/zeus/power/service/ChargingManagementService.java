@@ -82,10 +82,12 @@ public class ChargingManagementService {
     private double previewLoad;
     @Value("${battery.rsoc.min.floor:15}")
     private int reserve;
+    @Value("${scheduling.reserve.buffer.pct:5}")
+    private int reserveBuffer = 5;
+    @Value("${scheduling.demand.lookahead.minutes:120}")
+    private int demandLookaheadMinutes = 120;
+    private boolean demandChargingActive;
     private final Map<Long, Long> pvWaitUntil = new ConcurrentHashMap<>();
-
-    @Value("${scheduling.night.latestStart.offset.minutes:60}")
-    private int nightLatestStartOffsetMinutes;
 
     @Value("${scheduling.daytime.lookahead.hours:12}")
     private int daytimeLookaheadHours;
@@ -158,7 +160,7 @@ public class ChargingManagementService {
     @Scheduled(fixedRateString = "${battery.automatic.mode.check.interval:60000}")
     private void monitorRsocAndHandleMode() {
         long now = System.currentTimeMillis();
-        batteryManagementService.retryNightHandback();
+        if (!batteryManagementService.reconcileControl()) return;
         int rsoc = batteryManagementService.getRelativeStateOfCharge();
 
         // FE: "Manual-Hold" (forced charging)
@@ -176,10 +178,10 @@ public class ChargingManagementService {
                 // Extend MANUAL lease continuously
                 batteryManagementService.startManualIdleHold();
                 LogFilter.logDebug(ChargingManagementService.class,
-                        "Manual Idle Hold extended (1W setpoint confirmed).");
+                        "Manual pause confirmed.");
             } else {
                 LogFilter.logInfo(ChargingManagementService.class,
-                        "Manual Idle Hold failed to set 1W -> return control to EM.");
+                        "Manual pause failed; returning control to EM.");
                 batteryManagementService.setManualIdleActive(false);
                 batteryManagementService.resetToAutomaticMode(true);
             }
@@ -204,7 +206,7 @@ public class ChargingManagementService {
                 boolean okTiny = batteryManagementService.startNightIdleHold();
                 if (okTiny) {
                     LogFilter.logDebug(ChargingManagementService.class,
-                            "Night idle hold active (1W setpoint confirmed).");
+                            "Night discharge protection active; PV charging remains enabled.");
                 } else {
                     LogFilter.logWarn(ChargingManagementService.class,
                             "Night idle setpoint failed; retrying while the night window remains active.");
@@ -217,6 +219,7 @@ public class ChargingManagementService {
         batteryManagementService.updateRsocHistory(now, rsoc);
         BatteryStatusResponse currentStatus = batteryManagementService.getCurrentBatteryStatus();
         batteryManagementService.updateBatteryStatusHistory(now, currentStatus);
+        monitorDemandCharging(now, currentStatus);
         tryCatchupStart(now, rsoc);
         monitorGridCharge(System.currentTimeMillis(), currentStatus);
     }
@@ -243,28 +246,75 @@ public class ChargingManagementService {
     }
 
     private Optional<ChargingSchedule> cheaperWindow(ChargingSchedule current, List<ChargingSchedule> plan, long now) {
-        return chargingUtils.shouldWaitForCheaperWindow(current, plan, batteryManagementService)
-                .filter(s -> !ChargingUtils.isNight(now) || s.getStartTimestamp() <= calculateLatestNightStart(now));
+        return chargingUtils.shouldWaitForCheaperWindow(current, plan, batteryManagementService);
     }
 
     private boolean shouldDefer(ChargingSchedule current, long now) {
+        if (needsImmediateCharging(now, batteryManagementService.getCurrentBatteryStatus())) return false;
         var target = cheaperWindow(current, chargingScheduleRepository.findAll(), now);
         if (target.isPresent()) {
             LogFilter.logInfo(getClass(), "Window {} deferred for cheaper window {}.", current.getId(),
                     Instant.ofEpochMilli(target.get().getStartTimestamp()));
             return true;
         }
-        long latest = current.getStartTimestamp() + Math.max(0, weatherWaitMaxMinutes) * 60_000L;
+        long latest = Math.min(current.getEndTimestamp() - 60_000L,
+                current.getStartTimestamp() + Math.max(0, weatherWaitMaxMinutes) * 60_000L);
         if (!pvOnlyEnabled || now >= latest || ChargingUtils.isNight(now) || !weatherForecastService.isEnabled()
                 || batteryManagementService.getRelativeStateOfCharge() < weatherWaitMinRsoc) return false;
-        Long previous = pvWaitUntil.get(current.getId());
-        if (previous != null) return now < previous;
         var sunny = weatherForecastService.findSunnySlot(now, latest);
-        sunny.ifPresent(t -> {
-            pvWaitUntil.put(current.getId(), t);
-            LogFilter.logInfo(getClass(), "Window {} deferred for PV until {}.", current.getId(), Instant.ofEpochMilli(t));
-        });
-        return sunny.isPresent();
+        if (sunny.isEmpty()) { pvWaitUntil.remove(current.getId()); return false; }
+        long reviewAt = Math.min(latest, Math.max(sunny.get(), now + 5 * 60_000L));
+        if (!chargingUtils.canDeferChargingUntil(reviewAt, chargingScheduleRepository.findAll(), batteryManagementService)) {
+            pvWaitUntil.remove(current.getId());
+            return false;
+        }
+        Long previous = pvWaitUntil.put(current.getId(), sunny.get());
+        if (!Objects.equals(previous, sunny.get())) LogFilter.logInfo(getClass(),
+                "Window {} deferred for cloud-cover/radiation forecast (solar opportunity {}, review no later than {}).",
+                current.getId(), Instant.ofEpochMilli(sunny.get()), Instant.ofEpochMilli(reviewAt));
+        return true;
+    }
+
+    /** Prices determine when to charge only while the reserve remains reachable. */
+    private boolean needsImmediateCharging(long now, BatteryStatusResponse status) {
+        return needsImmediateCharging(now, status, false);
+    }
+
+    private boolean needsImmediateCharging(long now, BatteryStatusResponse status, boolean alreadyCharging) {
+        if (status == null || status.getRsoc() >= currentTargetStateOfCharge()) return false;
+        int buffer = Math.max(0, reserveBuffer);
+        int floorWithBuffer = Math.min(currentTargetStateOfCharge(), reserve + buffer
+                + (alreadyCharging ? Math.max(1, buffer) : 0));
+        if (status.getRsoc() <= floorWithBuffer) return true;
+        long nextStart = chargingScheduleRepository.findAll().stream()
+                .filter(s -> s.getEndTimestamp() > now)
+                .mapToLong(s -> Math.max(now, s.getStartTimestamp())).min()
+                .orElse(now + Math.max(1, demandLookaheadMinutes) * 60_000L);
+        return chargingUtils.projectRsocAt(nextStart, status.getRsoc(), batteryManagementService) <= floorWithBuffer;
+    }
+
+    private synchronized void monitorDemandCharging(long now, BatteryStatusResponse status) {
+        if (batteryManagementService.isManualIdleActive() || batteryManagementService.isForcedChargingActive()) {
+            demandChargingActive = false;
+            return;
+        }
+        if (!demandChargingActive && batteryManagementService.isOwnerProtected()
+                && !batteryManagementService.isNightIdleActive()) return;
+        if (!holdTasks.isEmpty()) { demandChargingActive = false; return; }
+        if (!needsImmediateCharging(now, status, demandChargingActive)) {
+            if (demandChargingActive) {
+                // Continue retrying a failed handback through reconcileControl().
+                batteryManagementService.returnToConfiguredControl(true);
+                demandChargingActive = false;
+            }
+            return;
+        }
+        if (gridGuard != null && gridGuard.activeLeaseUntil(now) > now) return;
+        if (batteryManagementService.scheduleHoldTick()) {
+            if (!demandChargingActive) LogFilter.logInfo(getClass(),
+                    "Demand charging started: reserve may not survive until the next planned window (RSOC {}%).", status.getRsoc());
+            demandChargingActive = true;
+        }
     }
 
     /** Allow mid-window start when RSOC falls below a hysteresis threshold while price window is still active. */
@@ -283,7 +333,7 @@ public class ChargingManagementService {
 
         ChargingSchedule schedule = active.get();
         long catchupHorizon = schedule.getStartTimestamp() + Math.max(1, catchupMaxMinutesFromStart) * 60_000L;
-        if (now > catchupHorizon) return; // outside allowed catch-up window
+        if (now > catchupHorizon && !pvWaitUntil.containsKey(schedule.getId())) return;
         if (catchupAttempts.contains(schedule.getId())) return; // already tried for this window
 
         if (shouldDefer(schedule, now)) return;
@@ -477,7 +527,6 @@ public class ChargingManagementService {
 
         long nightStartTimestamp = nightStartTime.atZone(zone).toInstant().toEpochMilli();
         long nightEndTimestamp = nightEndTime.atZone(zone).toInstant().toEpochMilli();
-        long latestAcceptableStart = nightEndTimestamp - Math.max(0, nightLatestStartOffsetMinutes) * 60_000L;
         long currentTime = System.currentTimeMillis();
 
         List<MarketPrice> all = marketPriceRepository.findAll();
@@ -492,18 +541,9 @@ public class ChargingManagementService {
                 .thenComparingLong(MarketPrice::getStartTimestamp);
 
         List<MarketPrice> preferred = night.stream()
-                .filter(p -> p.getStartTimestamp() <= latestAcceptableStart)
                 .sorted(comparator)
                 .limit(maxNighttimePeriods)
                 .collect(Collectors.toList());
-
-        if (preferred.isEmpty()) { // fallback: allow late starts if nothing else fits
-            preferred = night.stream()
-                    .filter(p -> p.getStartTimestamp() < nightEndTimestamp)
-                    .sorted(comparator)
-                    .limit(maxNighttimePeriods)
-                    .collect(Collectors.toList());
-        }
 
         double needed = chargingUtils.calculateRequiredCapacity(rsoc);
         var selected = new ArrayList<MarketPrice>();
@@ -515,10 +555,9 @@ public class ChargingManagementService {
         preferred = selected;
 
         LogFilter.logInfo(ChargingManagementService.class,
-                "Night window {} -> {} (latest start {}), candidates={}, selected={}",
+                "Night window {} -> {}, candidates={}, selected={}",
                 DATE_FORMAT.format(new Date(nightStartTimestamp)),
                 DATE_FORMAT.format(new Date(nightEndTimestamp)),
-                DATE_FORMAT.format(new Date(latestAcceptableStart)),
                 night.size(),
                 preferred.size());
 
@@ -602,7 +641,7 @@ public class ChargingManagementService {
         LogFilter.logInfo(ChargingManagementService.class, "Window start: {} - {}", DATE_FORMAT.format(startTime), DATE_FORMAT.format(endTime));
 
         long now = System.currentTimeMillis();
-        if (batteryManagementService.isForcedChargingActive() || now < schedule.getStartTimestamp()
+        if (batteryManagementService.isForcedChargingActive() || batteryManagementService.isManualIdleActive() || now < schedule.getStartTimestamp()
                 || now >= schedule.getEndTimestamp() || shouldDefer(schedule, now)) return;
         startScheduledHold(schedule);
     }
@@ -619,9 +658,14 @@ public class ChargingManagementService {
             return false;
         }
 
+        long generation;
         try {
-            boolean keep = batteryManagementService.scheduleHoldTick();
-            if (!keep) return false;
+            synchronized (batteryManagementService) {
+                if (batteryManagementService.isManualIdleActive() || batteryManagementService.isForcedChargingActive()) return false;
+                boolean keep = batteryManagementService.scheduleHoldTick();
+                if (!keep) return false;
+                generation = batteryManagementService.getControlGeneration();
+            }
         } catch (Exception ex) {
             LogFilter.logWarn(ChargingManagementService.class, "Initial HOLD tick failed: {}", ex.getMessage());
             return false;
@@ -631,7 +675,7 @@ public class ChargingManagementService {
         ScheduledFuture<?> hold = taskScheduler.scheduleAtFixedRate(() -> {
             try {
                 boolean keep = System.currentTimeMillis() < schedule.getEndTimestamp()
-                        && !batteryManagementService.isForcedChargingActive() && batteryManagementService.scheduleHoldTick();
+                        && !batteryManagementService.isForcedChargingActive() && batteryManagementService.scheduleHoldTick(generation);
                 if (!keep) cancelHoldForSchedule(schedule.getId());
             } catch (Exception ex) {
                 LogFilter.logWarn(ChargingManagementService.class, "HOLD tick failed: {}", ex.getMessage());
@@ -681,16 +725,16 @@ public class ChargingManagementService {
 
         if (batteryManagementService.isForcedChargingActive() || !holdTasks.isEmpty()) return;
         batteryManagementService.releaseScheduledOwner();
-        boolean atNight = ChargingUtils.isNight(stopTime.getTime());
+        boolean atNight = ChargingUtils.isNight(System.currentTimeMillis());
         boolean manualIdle = batteryManagementService.isManualIdleActive();
         if (manualIdle) {
             batteryManagementService.pauseWithTinySetpoint();
             batteryManagementService.startManualIdleHold();
-            LogFilter.logInfo(ChargingManagementService.class, "Manual idle active -> set {} W minimal setpoint.", nightPauseWatts());
+            LogFilter.logInfo(ChargingManagementService.class, "Manual pause active at {} W.", batteryManagementService.getLastSetpointW());
         } else if (chargingUtils.isNightChargingIdle() && atNight) {
             boolean ok = batteryManagementService.activateNightIdleHold();
             if (ok) {
-                LogFilter.logInfo(ChargingManagementService.class, "Night idle active -> set {} W minimal setpoint.", nightPauseWatts());
+                LogFilter.logInfo(ChargingManagementService.class, "Night discharge protection active at {} W.", batteryManagementService.getLastSetpointW());
                 long nightEndMs = batteryManagementService.getNightEndMillis(System.currentTimeMillis());
                 LogFilter.logInfo(ChargingManagementService.class,
                         "Night-idle reactivated until night end: {}.",
@@ -752,15 +796,17 @@ public class ChargingManagementService {
         ScheduledFuture<?> existingTask = scheduledTasks.get(END_OF_NIGHT_RESET_ID);
         if (existingTask != null) existingTask.cancel(false);
 
-        LocalDateTime resetTime = LocalDateTime.now(ZoneId.systemDefault())
+        LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
+        LocalDateTime resetTime = now
                 .with(LocalTime.of(NightConfig.getNightEndHour(), 0))
-                .plusDays(LocalDateTime.now().getHour() >= NightConfig.getNightEndHour() ? 1 : 0);
+                .plusDays(now.getHour() >= NightConfig.getNightEndHour() ? 1 : 0);
         Date resetDate = Date.from(resetTime.atZone(ZoneId.systemDefault()).toInstant());
 
         scheduledTasks.put(END_OF_NIGHT_RESET_ID, taskScheduler.schedule(() -> {
             boolean success = batteryManagementService.endNightIdleAndHandBack();
             LogFilter.log(ChargingManagementService.class, success ? LogFilter.LOG_LEVEL_INFO : LogFilter.LOG_LEVEL_ERROR,
                     success ? "Successfully reset to automatic mode." : "Reset to automatic mode failed.");
+            scheduleEndOfNightResetTask();
         }, resetDate));
     }
 
@@ -776,9 +822,9 @@ public class ChargingManagementService {
                 || batteryManagementService.isScheduleOwnerActive() || !holdTasks.isEmpty()) return;
 
         if (batteryManagementService.activateNightIdleHold()) {
-            LogFilter.logInfo(ChargingManagementService.class, "Night idle active in window -> set 1W and hold started.");
+            LogFilter.logInfo(ChargingManagementService.class, "Night discharge protection started; PV charging remains enabled.");
         } else {
-            LogFilter.logWarn(ChargingManagementService.class, "Night idle activation failed: 1W setpoint could not be applied.");
+            LogFilter.logWarn(ChargingManagementService.class, "Night discharge protection failed: charge target could not be applied.");
         }
     }
 
@@ -899,32 +945,6 @@ public class ChargingManagementService {
         return chargingScheduleRepository.findAll().stream()
                 .sorted(Comparator.comparingLong(ChargingSchedule::getStartTimestamp))
                 .collect(Collectors.toList());
-    }
-
-    private long calculateLatestNightStart(long referenceTimestamp) {
-        ZoneId zone = ZoneId.systemDefault();
-        LocalDateTime ref = LocalDateTime.ofInstant(Instant.ofEpochMilli(referenceTimestamp), zone);
-        int nightStartHour = NightConfig.getNightStartHour();
-        int nightEndHour = NightConfig.getNightEndHour();
-
-        LocalDateTime nightStart = ref.with(LocalTime.of(nightStartHour, 0));
-        LocalDateTime nightEnd = ref.with(LocalTime.of(nightEndHour, 0));
-
-        if (nightStartHour > nightEndHour) {
-            if (ref.getHour() < nightEndHour) {
-                nightStart = nightStart.minusDays(1);
-            } else {
-                nightEnd = nightEnd.plusDays(1);
-            }
-        } else if (nightStartHour == nightEndHour) {
-            nightEnd = nightEnd.plusDays(1);
-        } else if (!ref.isBefore(nightEnd)) {
-            nightStart = nightStart.plusDays(1);
-            nightEnd = nightEnd.plusDays(1);
-        }
-
-        long nightEndTs = nightEnd.atZone(zone).toInstant().toEpochMilli();
-        return nightEndTs - Math.max(0, nightLatestStartOffsetMinutes) * 60_000L;
     }
 
     private int currentTargetStateOfCharge() {

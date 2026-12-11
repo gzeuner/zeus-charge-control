@@ -17,3 +17,17 @@ Set `kostal.pv-source=SONNEN` to keep Sonnen values as the source for wallbox su
 The dashboard shows AC/DC PV readings, the active PV source, connection state, and the timestamp of the last valid value. Invalid placeholder hosts or out-of-range settings stop the affected device integration and log a clear configuration error; the application continues to run.
 
 The example configuration contains placeholders only. Keep the real `application.properties` outside source control; `.gitignore` excludes it.
+
+## Deutsche Beschreibung
+
+Wallbox und Wechselrichter werden unabhängig über `wallbox.enabled` und `kostal.enabled` aktiviert. Beide Funktionen sind im Code und in der Beispielkonfiguration standardmäßig ausgeschaltet. Ohne Wallbox-Steuerung wird das Ladegerät nicht abgefragt oder gesteuert. Ohne KOSTAL stammen PV-Werte weiterhin von Sonnen.
+
+Für KOSTAL PLENTICORE / PIKO IQ Modbus/SunSpec (TCP) in der Geräteoberfläche aktivieren und den tatsächlichen Hostnamen nur in der privaten Konfiguration setzen. Standardwerte sind Port `1502`, Unit-ID `71`, Byte-Reihenfolge `CDAB` und fünf Sekunden Prüfintervall; `ABCD` wird ebenfalls unterstützt.
+
+Die Anbindung verwendet ausschließlich die lesende Modbus-Funktion `0x03`. Register `172` liefert AC-Gesamtleistung; Register `1066` liefert optional DC-Leistung für die Diagnose. Powermeter-Register `252` und Batterie-SoC-Register `210` sind optional und standardmäßig aus. Es werden weder Steuerregister noch Batterie-Sollwerte geschrieben.
+
+`kostal.pv-source=SONNEN` erhält die Sonnen-Werte als Quelle für die Wallbox-Überschussregelung. `KOSTAL` verwendet frische, gültige AC-Werte des Wechselrichters. Bei deaktivierter Verbindung, Fehlern, ungültigen oder mehr als drei Prüfintervalle alten Werten wird Sonnen verwendet. Nach drei Fehlern wird die Verbindung mit wachsender Wartezeit neu aufgebaut; Modbus-Fehler `02` deaktiviert das betroffene Register für den aktuellen Lauf.
+
+Das Dashboard zeigt AC-/DC-Leistung, aktive PV-Quelle, Verbindungszustand und letzten gültigen Zeitstempel. Ungültige Platzhalter oder Einstellungen stoppen die betroffene Integration mit einem Konfigurationshinweis; die übrige Anwendung läuft weiter. Echte Adressen und Zugangsdaten gehören ausschließlich in private Konfiguration.
+
+Die Wallbox-Modi `ECO`, `SMART` und `POWER` sowie Nachtruhe und paralleles Laden sind in [Batteriesteuerung](battery-control.md) bzw. [Battery control](battery-control.en.md) beschrieben.
