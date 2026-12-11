@@ -359,9 +359,9 @@ test("app wordmark and monitor load locally and fit phones and larger screens", 
     const box = await mark.boundingBox();
     expect(box.width).toBeCloseTo(width <= 650 ? 130 : 170, 1);
     expect(box.height).toBeCloseTo(width <= 650 ? 46 : 60, 1);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(width);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
     if (width > 650) {
       const monitor = page.locator(".rail-logo img");
       await expect(monitor).toBeVisible();
