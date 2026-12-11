@@ -22,7 +22,7 @@ These versions describe the checked project contents, based on the Maven artifac
 | Spring Retry                  | 2.0.13                  | Apache-2.0                                         |
 | Bootstrap CSS / JS            | 5.3.9                   | MIT                                                |
 | Font Awesome Free             | 7.3.1                   | CSS: MIT; font: SIL OFL 1.1                        |
-| Chart.js                      | 4.6.1                   | MIT                                                |
+| Chart.js                      | 4.6.2                   | MIT                                                |
 | Luxon                         | 3.7.2                   | MIT                                                |
 | chartjs-adapter-luxon         | 1.3.1                   | MIT                                                |
 | Roboto font                   | 3.009; local v47 subset | SIL OFL 1.1                                        |
