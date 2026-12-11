@@ -29,4 +29,24 @@ test("capture all five themes with clearly marked sample data", async ({
       animations: "disabled",
     });
   }
+  await page.selectOption("#themeSelector", "default");
+  await page.route("**/current-status", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      json: {
+        ...(await response.json()),
+        nightChargingIdle: true,
+        nightWindowActive: true,
+        nightIdleActive: true,
+        operatingMode: "1",
+      },
+    });
+  });
+  await page.locator("#refreshStatus").click();
+  await expect(page.locator("#protectionValue")).toHaveText("Jetzt aktiv");
+  await page.screenshot({
+    path: path.join(dir, `dashboard-night-${testInfo.project.name}.png`),
+    fullPage: true,
+    animations: "disabled",
+  });
 });

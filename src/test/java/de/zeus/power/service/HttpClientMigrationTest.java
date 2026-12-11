@@ -13,10 +13,11 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 /** Exercises the actual Spring 7 HTTP converters against representative provider JSON. */
 class HttpClientMigrationTest {
-    @Test void operatingModeWritesAreRejectedWithoutContactingTheBattery() {
+    @Test void operatingModeWritesCanBeDisabledWithoutContactingTheBattery() {
         var service = new BatteryCommandService(new WebConfig().restTemplateBuilder());
         ReflectionTestUtils.setField(service, "url", "http://battery.test/api/v2");
         ReflectionTestUtils.setField(service, "authToken", "${BATTERY_AUTH_TOKEN:}");
+        ReflectionTestUtils.setField(service, "operatingModeEnabled", false);
         service.init();
         var server = MockRestServiceServer.createServer((RestTemplate) ReflectionTestUtils.getField(service, "restTemplate"));
         for (String mode : java.util.List.of("1", "2", "10", "11")) {

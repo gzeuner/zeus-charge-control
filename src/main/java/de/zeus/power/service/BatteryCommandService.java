@@ -61,6 +61,11 @@ public class BatteryCommandService {
     // Flag indicating if the battery configuration is incomplete
     private boolean batteryNotConfigured;
 
+    @Value("${battery.operating-mode.enabled:true}")
+    private boolean operatingModeEnabled = true;
+
+    public boolean isOperatingModeEnabled() { return operatingModeEnabled; }
+
     // REST client for making HTTP requests to the battery API
     private RestTemplate restTemplate;
 
@@ -248,9 +253,20 @@ public class BatteryCommandService {
      * @return An ApiResponse indicating success or failure of the operation.
      */
     public ApiResponse<?> setConfiguration(String key, String value) {
-        // The wallbox relies on the operating mode selected on the battery.
-        if (key == null || "EM_OperatingMode".equalsIgnoreCase(key.trim())) {
-            return new ApiResponse<>(false, HttpStatus.FORBIDDEN, "Battery operating mode is read-only in Zeus.", null);
+        if (batteryNotConfigured || restTemplate == null) return errorResponse("Battery not configured", null);
+        if (key == null || key.isBlank() || value == null || value.isBlank()) {
+            return new ApiResponse<>(false, HttpStatus.BAD_REQUEST, "Configuration key and value are required", null);
+        }
+        key = key.trim();
+        value = value.trim();
+        if ("EM_OperatingMode".equalsIgnoreCase(key)) {
+            if (!operatingModeEnabled) {
+                return new ApiResponse<>(false, HttpStatus.FORBIDDEN, "Operating mode control is disabled", null);
+            }
+            if (!java.util.Set.of("1", "2").contains(value)) {
+                return new ApiResponse<>(false, HttpStatus.BAD_REQUEST, "Zeus supports Manual (1) and Automatic (2)", null);
+            }
+            key = "EM_OperatingMode";
         }
         String endpoint = buildUrl(CONFIGURATIONS_PATH);
         HttpHeaders headers = new HttpHeaders();
@@ -265,9 +281,12 @@ public class BatteryCommandService {
             LOG.info("Request to set configuration sent. URL: {}, Key: {}, Value: {}", endpoint, key, value);
             LOG.debug("Response status: {}, Body: {}", response.getStatusCode(), response.getBody());
 
-            boolean success = response.getStatusCode() == HttpStatus.OK;
+            boolean success = response.getStatusCode().is2xxSuccessful();
             String message = getConfigurationMessage(response.getStatusCode(), key, value);
             return new ApiResponse<>(success, response.getStatusCode(), message, response.getBody());
+        } catch (HttpStatusCodeException e) {
+            LOG.warn("Configuration update rejected for {}: {}", key, e.getStatusCode());
+            return new ApiResponse<>(false, e.getStatusCode(), "Configuration update rejected: " + e.getStatusCode(), null);
         } catch (Exception e) {
             LOG.error("Error occurred while sending request to set configuration", e);
             return errorResponse("Internal Server Error", e.getMessage());

@@ -1,5 +1,13 @@
 # ⚡ Zeus Charge Control
 
+**Batteriesteuerung / Battery control:** Zeus verwendet jetzt `EM_OperatingMode=1` (Manuell) für Laden und Pause sowie `2` (Automatik/Eigenverbrauch) für die Rückgabe. Günstige Zeitfenster werden bevorzugt; eine drohende Unterschreitung der Reserve löst auch außerhalb des Plans eine Bedarfsladung aus. [Konfiguration, Migration und Analyse der früheren Modi](./docs/battery-control.md).
+
+Zeus now uses Manual (1) for charging/pausing and Automatic self-consumption (2) for handback. Low prices remain preferred; reserve risk can trigger demand charging outside planned windows. [Configuration and migration](./docs/battery-control.en.md).
+
+**Nachtsperre und Parallelbetrieb:** Die Nachtsperre verhindert ausschließlich Entladung. PV-, geplantes und manuelles Batterieladen bleiben möglich; danach wird die Sperre bis `night.end` wieder aktiv. Wallbox `POWER` und Batterieladung können unabhängig ihre jeweilige konfigurierte Maximalleistung nutzen (`wallbox.grid-limit-watts=0` ohne zusätzliche gemeinsame Softwaregrenze). Tagsüber berücksichtigt die PV-Warteentscheidung Cloudcover, Mindeststrahlung, Reserve und verbleibende Ladezeit. [Details und Einstellungen](./docs/battery-control.md#nachtsperre-parallelbetrieb-und-wetter).
+
+**Night protection and parallel charging:** Quiet hours prevent discharge while permitting solar, planned and manual charging; protection resumes until `night.end`. Wallbox POWER and battery charging have independent configured limits, with an optional aggregate cap. Weather deferral considers cloud cover, radiation, reserve and remaining charge time. [Details](./docs/battery-control.en.md).
+
 ![Java](https://img.shields.io/badge/Java-21-blue)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen)
 ![Version](https://img.shields.io/badge/Version-4.0.0-teal)
@@ -18,11 +26,11 @@
 
 *Produktvisualisierung auf Basis echter GUI-Aufnahmen mit Beispieldaten. / Product visualization based on actual GUI captures with sample data.*
 
-**4.0.0 · Neues Energie-Dashboard · Fünf Themes · Live-Status · Desktop & Mobil**
+**4.0.0 · Energie-Dashboard · Fünf Themes · Live-Status · Desktop, Tablet & Smartphone**
 
-**4.0.0 · Redesigned energy dashboard · Five themes · Live status · Desktop & mobile**
+**4.0.0 · Energy dashboard · Five themes · Live status · Desktop, tablet & phone**
 
-[Screenshots aller Themes / All theme screenshots](./docs/screenshots.md) · [Abhängigkeiten / Dependencies](./docs/dependencies.md) · [Prüfbericht / Verification](./docs/verification.md)
+[Dokumentationsübersicht / Documentation index](./docs/README.md) · [GUI Deutsch](./docs/gui-improvements.md) · [GUI English](./docs/gui-improvements.en.md) · [Screenshots aller Themes / All theme screenshots](./docs/screenshots.md) · [Abhängigkeiten / Dependencies](./docs/dependencies.md) · [Prüfbericht / Verification](./docs/verification.md)
 
 > 💡 Dynamische Strompreise, automatische Ladeplanung und moderne Web-UI – gebündelt in einer Anwendung.  
 > 💡 Dynamic electricity prices, automated charging logic and a modern web UI – bundled into one application.
@@ -35,7 +43,7 @@
 
 **Zeus Charge Control unterstützt aktuell ausschließlich PV-Batteriespeicher mit Sonnen API v2.**
 
-Andere Batteriespeicher, Wechselrichter oder Energiemanagementsysteme werden derzeit nicht unterstützt.
+Andere Batteriesteuerungsprotokolle werden derzeit nicht unterstützt. Die separate KOSTAL-Leseanbindung und ETREL-INCH-Wallboxsteuerung sind optional und experimentell.
 
 👉 **Produktiver Einsatz kann möglich sein, erfolgt aber immer eigenverantwortlich.**  
 Ob die Anwendung für die eigene Anlage geeignet ist, hängt von der konkreten Installation, der Konfiguration, den verfügbaren Schnittstellen und dem laufenden Monitoring durch den Betreiber ab.
@@ -282,10 +290,12 @@ Auf dem Zielsystem genügt Java 21 oder neuer. ZIP entpacken, `config/applicatio
 
 - **Speicherübersicht:** Ladezustand, verfügbare kWh, saisonales Ladeziel sowie Solarproduktion, Hausverbrauch und Batterieleistung.
 - **Eindeutige Aktionen:** Automatik, Speicher pausieren und Netzladen starten/beenden. Netzladen benötigt eine ausdrückliche Bestätigung ohne Zeitlimit. Zustände wechseln nach der Rückmeldung des Dienstes.
-- **Nachtruhe:** Aktivierung und ganze Stunden von 0 bis 23; Start und Ende müssen verschieden sein. Ein Fenster über Mitternacht ist möglich. Änderungen gelten bis zum Serverneustart; die dauerhaften Vorgaben stehen in `night.start`, `night.end` und `battery.nightChargingIdle`.
+- **Nachtruhe:** Kurzer, zustandsabhängiger Hinweis und bündige LED-/Textspalten für Entladeschutz und Netzladung. Die Nachtruhe verhindert Entladung; PV-, geplantes und manuelles Netzladen bleiben möglich. Nach dem Laden greift der Schutz erneut. Eine explizite Benutzerpause blockiert geplantes Laden. Start und Ende sind verschiedene ganze Stunden von 0 bis 23, auch über Mitternacht. GUI-Zeitänderungen gelten bis zum Neustart; An/Aus und ausstehende Rückgaben werden in `data/night-idle.state` gespeichert. `night.start`, `night.end` und `battery.nightChargingIdle` sind die Startvorgaben.
 - **Preise & Planung:** Preisverlauf, Ladeplan und die fünf günstigsten zukünftigen Zeiträume, jeweils als Diagramm oder Tabelle. Die Preislinie zeigt die tatsächlichen Preisintervalle als Stufen. Abgelaufene Zeitfenster erscheinen nicht als nächste Preisempfehlung.
 - **Preisbasis:** Börsenpreis netto oder Gesamtpreis mit konfigurierten Aufschlägen und Mehrwertsteuer, einheitlich für Karten, Tabellen, Diagramme und Bestätigungsdialog. Die Umschaltung verändert nur die Anzeige, nicht die Ladeoptimierung. Tarifwerte in `application.yml` prüfen.
 - **Live-Status:** Aktualisierung alle zehn Sekunden ohne Seiten-Neuladen. Nicht gespeicherte Eingaben bleiben erhalten. Verbindungsprobleme werden sichtbar; Steueraktionen sind bis zur Wiederverbindung gesperrt. Fehlende Messwerte erscheinen als `—`.
+- **Statuslichter und Logo:** 12-Pixel-LEDs ergänzen Klartext: Grün für Laden/Aktualität, Amber für Pause/Entladen/Warten, Cyan für aktiven Nachtschutz, Rot für Verbindungsfehler; inaktive LEDs sind ungefüllt. Eine kleine TT-Vektormarke erscheint im Kopfbereich und in der Navigation.
+- **Browser-Cache:** CSS, JavaScript und Bilder haben inhaltsabhängige Versions-URLs und Cache-Revalidierung. Nach einem Update die Anwendung mit dem neuen JAR neu starten und die Seite laden.
 - **Themes:** Nord, Midnight, Forest, Solar und Ember. Theme, Preisbasis, gewählter Tab und Tabellenansicht bleiben lokal im Browser gespeichert. Die bisherigen Theme-Schlüssel bleiben kompatibel.
 - **Bedienbarkeit:** Deutsch/Englisch, Tastaturnavigation, sichtbarer Fokus, beschriftete Schalter, reduzierte Bewegung und Layouts von Smartphone bis Desktop.
 
@@ -315,7 +325,7 @@ npm run format:check
 
 Unter Linux bei Bedarf `npx playwright install --with-deps chromium` verwenden. Der Playwright-Server bindet nur an `localhost:18080`; der Port muss frei sein. Tests laufen auf echten Spring-/Thymeleaf-Seiten mit simulierten Hardwarediensten. Automatische Accessibility-Checks ergänzen die Funktionsprüfungen; sie ersetzen keine vollständige manuelle Barrierefreiheitsprüfung.
 
-Screenshots neu erzeugen: `npm run screenshots`. Alle zehn Aufnahmen liegen in [`images/screenshots`](./images/screenshots) und sind als Beispieldaten gekennzeichnet. Browserbibliotheken werden lokal ausgeliefert; Node.js und ein CDN sind für den Produktivbetrieb nicht erforderlich. Nach Paketupdates die eingebundenen Dateien mit `npm run vendor` synchronisieren.
+Screenshots neu erzeugen: `npm run screenshots`. Alle 18 Aufnahmen (fünf Themes und aktive Nachtruhe auf drei Geräteprofilen) liegen in [`images/screenshots`](./images/screenshots) und sind als Beispieldaten gekennzeichnet. Browserbibliotheken werden lokal ausgeliefert; Node.js und ein CDN sind für den Produktivbetrieb nicht erforderlich. Nach Paketupdates die eingebundenen Dateien mit `npm run vendor` synchronisieren.
 
 ---
 
@@ -424,6 +434,8 @@ Die Anwendung dient der privaten beziehungsweise eigenverantwortlichen Optimieru
 
 ## 📄 Lizenz
 
+Die Infoseite unter `/license?lang=de` nennt die eingebundenen Komponenten und ihre Lizenzen. Originaltexte werden unter `/vendor-licenses/` lokal ausgeliefert; Roboto und die Font-Awesome-Schrift stehen unter SIL OFL 1.1. [Abhängigkeiten und Lizenzen](./docs/dependencies.md).
+
 Dieses Projekt steht unter der **Apache License 2.0**.
 
 Details findest du in der Lizenzdatei des Projekts.
@@ -436,7 +448,7 @@ Details findest du in der Lizenzdatei des Projekts.
 
 **Zeus Charge Control currently supports only PV battery storage systems with Sonnen API v2.**
 
-Other battery storage systems, inverters or energy management systems are currently not supported.
+Other battery-control protocols are not supported. Separate KOSTAL readout and ETREL INCH wallbox control are optional and experimental.
 
 👉 **Production use may be possible, but it is always at the operator's own responsibility.**  
 Whether this application is suitable for a specific installation depends on the actual system, configuration, available interfaces and ongoing monitoring by the operator.
@@ -681,10 +693,12 @@ Open **http://localhost:8080/charging-status** after starting the application; `
 
 - **Storage overview:** state of charge, remaining kWh, seasonal target, solar production, household consumption and battery power.
 - **Clear actions:** automatic control, pause battery and start/stop grid charging. Starting requires explicit confirmation without a timeout. Controls reflect the service's acknowledged state.
-- **Quiet hours:** enable the night hold and set distinct whole hours from 0 to 23, including overnight windows. Changes last until server restart. Persistent defaults remain `night.start`, `night.end` and `battery.nightChargingIdle`.
+- **Quiet hours:** a short state-dependent explanation and aligned LED/text columns distinguish discharge protection from grid charging. Protection permits solar, scheduled and manual grid charging and resumes afterwards. An explicit user pause blocks scheduled charging. Set distinct whole hours from 0 to 23, including overnight windows. GUI hour changes last until restart; the enabled state and pending handback persist in `data/night-idle.state`. Startup defaults remain `night.start`, `night.end` and `battery.nightChargingIdle`.
 - **Prices & planning:** stepped interval prices, charging schedules and the five cheapest future windows, each available as a chart or table. Expired intervals are excluded from the next-price recommendation.
 - **Price basis:** net market price or total price including configured surcharges and VAT, consistently applied to cards, tables, charts and confirmation. This is a display setting and does not change the charging optimizer. Review your tariff values in `application.yml`.
 - **Live updates:** refresh every ten seconds without page navigation; unsaved input survives polling. A visible connection warning disables commands until recovery. Missing readings appear as `—`.
+- **Status lights and branding:** 12-pixel LEDs complement text: green for charging/current data, amber for pause/discharge/waiting, cyan for active night protection and red for connection failure; inactive LEDs are unfilled. A small TT vector mark appears in the header and navigation.
+- **Browser cache:** CSS, JavaScript and images use content-versioned URLs and cache revalidation. Restart with the updated JAR and reload the page after an update.
 - **Themes:** Nord, Midnight, Forest, Solar and Ember. Theme, price basis, active tab and table view persist in browser storage. Previous theme keys remain compatible.
 - **Accessibility:** German/English, keyboard navigation, visible focus, labelled switches, reduced motion and responsive layouts.
 
@@ -714,7 +728,7 @@ npm run format:check
 
 On Linux, use `npx playwright install --with-deps chromium` if browser system packages are missing. Port `localhost:18080` must be available. Tests exercise real Spring/Thymeleaf pages with simulated hardware services. Automated accessibility checks complement functional tests and do not constitute a complete manual accessibility audit.
 
-Regenerate all ten labelled sample screenshots with `npm run screenshots`; files are in [`images/screenshots`](./images/screenshots). Browser dependencies ship locally, so production requires neither Node.js nor a CDN. Run `npm run vendor` after browser package upgrades to update checked-in assets.
+Regenerate all 18 labelled sample screenshots (five themes and active quiet hours across three device profiles) with `npm run screenshots`; files are in [`images/screenshots`](./images/screenshots). Browser dependencies ship locally, so production requires neither Node.js nor a CDN. Run `npm run vendor` after browser package upgrades to update checked-in assets.
 
 ---
 
@@ -822,6 +836,8 @@ The application is intended for private or self-responsible optimization of a su
 ---
 
 ## 📄 License
+
+The in-app page `/license?lang=en` lists bundled components and licences. Original notices are served locally under `/vendor-licenses/`; Roboto and the Font Awesome font use SIL OFL 1.1. [Dependencies and licences](./docs/dependencies.md).
 
 This project is licensed under the **Apache License 2.0**.
 

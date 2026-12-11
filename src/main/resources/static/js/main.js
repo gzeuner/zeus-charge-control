@@ -100,7 +100,9 @@ function format(value, decimals = 2) {
 }
 function text(id, value) {
   const el = document.getElementById(id);
-  if (el) el.textContent = value;
+  const content = value == null ? "" : String(value);
+  // Avoid repeated screen-reader announcements when polling unchanged status.
+  if (el && el.textContent !== content) el.textContent = content;
 }
 function css(name) {
   return getComputedStyle(document.documentElement)
@@ -176,6 +178,7 @@ function connection(ok) {
         : t.batteryUnavailable
       : t.stale,
   );
+  if (!ok) renderSignals();
   setControls();
 }
 function selectAction(id, selected) {
@@ -189,7 +192,10 @@ function renderStatus() {
   const available = s.batteryAvailable === true;
   const paused = s.currentMode === "idle";
   const forced = s.isCharging === true;
-  selectAction("automaticBtn", !paused && !forced && available);
+  selectAction(
+    "automaticBtn",
+    !paused && !forced && s.operatingMode !== "1" && available,
+  );
   selectAction("modeBtn", paused && available);
   selectAction("chargingBtn", forced && available);
   text(
@@ -199,7 +205,9 @@ function renderStatus() {
         ? t.charging
         : paused
           ? t.idle
-          : t.automatic
+          : s.operatingMode === "1"
+            ? t.manual
+            : t.automatic
       : t.unknown,
   );
   text(
@@ -260,14 +268,6 @@ function renderStatus() {
   document
     .getElementById("nightChargingBtn")
     .setAttribute("aria-checked", String(s.nightChargingIdle === true));
-  text(
-    "nightState",
-    s.nightIdleActive
-      ? t.nightActive
-      : s.nightChargingIdle
-        ? t.nightEnabled
-        : t.nightDisabled,
-  );
   if (!dirtyHours) {
     document.getElementById("nightStartInput").value = s.nightStartHour;
     document.getElementById("nightEndInput").value = s.nightEndHour;
@@ -277,8 +277,152 @@ function renderStatus() {
     "batteryWarningText",
     s.batteryNotConfigured ? t.configured : t.batteryUnavailable,
   );
+  renderSignals();
   renderPriceSummary();
   setControls();
+}
+function signal(id, value) {
+  document.getElementById(id).dataset.signal = value;
+}
+function renderSignals() {
+  const s = statusData;
+  const available = connected && s?.batteryAvailable === true;
+  const enabled = s?.nightChargingIdle === true;
+  const pending = s?.nightHandbackPending || s?.automaticHandbackPending;
+  const unexpectedDischarge =
+    enabled && s?.nightWindowActive === true && s?.batteryDischarging === true;
+  const unconfirmed = pending || unexpectedDischarge;
+  const scheduled = s?.scheduledChargingActive === true;
+  const forced = s?.isCharging === true;
+  const paused = s?.currentMode === "idle";
+  const protectedNow =
+    enabled &&
+    s?.nightWindowActive === true &&
+    s?.nightIdleActive === true &&
+    !pending &&
+    !paused &&
+    !scheduled &&
+    !forced &&
+    !s?.batteryDischarging;
+  signal(
+    "connectionState",
+    !connected ? "error" : available ? "charging" : "waiting",
+  );
+  signal(
+    "batteryActivity",
+    !available
+      ? "off"
+      : s.batteryCharging
+        ? "charging"
+        : s.batteryDischarging
+          ? "waiting"
+          : "off",
+  );
+  signal(
+    "automaticBtn",
+    available &&
+      document.getElementById("automaticBtn").getAttribute("aria-pressed") ===
+        "true"
+      ? "charging"
+      : "off",
+  );
+  signal("modeBtn", available && paused ? "waiting" : "off");
+  signal("chargingBtn", available && forced ? "charging" : "off");
+  signal(
+    "nightPanel",
+    !available
+      ? "off"
+      : pending
+        ? "waiting"
+        : protectedNow
+          ? "protected"
+          : enabled
+            ? "waiting"
+            : "off",
+  );
+  signal(
+    "protectionSignal",
+    !available
+      ? "off"
+      : unconfirmed
+        ? "waiting"
+        : protectedNow
+          ? "protected"
+          : "off",
+  );
+  signal("gridSignal", available && (scheduled || forced) ? "charging" : "off");
+  text(
+    "nightState",
+    !connected
+      ? t.stale
+      : !available
+        ? t.unknown
+        : unconfirmed
+          ? t.protectionPending
+          : protectedNow
+            ? t.nightActive
+            : enabled
+              ? t.nightEnabled
+              : t.nightDisabled,
+  );
+  text(
+    "protectionValue",
+    !available
+      ? t.unknown
+      : unconfirmed
+        ? t.protectionPending
+        : protectedNow
+          ? t.protectionActive
+          : enabled
+            ? t.protectionWaiting
+            : t.protectionOff,
+  );
+  text(
+    "gridValue",
+    !available
+      ? t.unknown
+      : scheduled
+        ? t.gridPlannedActive
+        : forced
+          ? t.gridManualActive
+          : t.gridAllowed,
+  );
+  text(
+    "nightExplanation",
+    !connected
+      ? t.stale
+      : !available
+        ? t.batteryUnavailable
+        : pending
+          ? t.nightPending
+          : !enabled
+            ? t.nightDisabledHelp
+            : paused
+              ? t.nightPaused
+              : unexpectedDischarge
+                ? t.nightDischarging
+                : s.nightWindowActive && (scheduled || forced)
+                  ? t.nightGridCharging
+                  : protectedNow
+                    ? t.nightProtection
+                    : t.nightWaiting,
+  );
+  if (!available) text("activityValue", connected ? t.unknown : t.stale);
+  const next = datasets["scheduled-charging-periods"]
+    .filter(
+      (item) =>
+        number(item.startTimestamp) != null &&
+        number(item.endTimestamp) > (number(s?.serverTime) ?? Date.now()),
+    )
+    .sort((a, b) => a.startTimestamp - b.startTimestamp)[0];
+  text(
+    "nextGridWindow",
+    !connected
+      ? t.stale
+      : next
+        ? `${dateTime(next.startTimestamp)} – ${dateTime(next.endTimestamp)}`
+        : t.noGridWindow,
+  );
 }
 function renderPriceSummary() {
   document.querySelectorAll(".price-basis").forEach((el) => {
@@ -517,7 +661,8 @@ async function fetchStatus(force = false) {
     }
     connection(true);
     renderStatus();
-    if (data.nightHandbackPending) notice(t.nightHandbackPending, true);
+    if (data.nightHandbackPending || data.automaticHandbackPending)
+      notice(t.nightHandbackPending, true);
     renderAllData();
     text("lastUpdated", `${t.lastUpdated} ${dateTime(Date.now(), false)}`);
   } catch (error) {

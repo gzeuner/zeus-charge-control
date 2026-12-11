@@ -103,6 +103,63 @@ class ChargingManagementServiceTest {
         verify(bms, never()).scheduleHoldTick();
     }
 
+    @Test void solarDeferralIsReevaluatedAndCannotConsumeRequiredChargingTime() {
+        long now = System.currentTimeMillis();
+        int start = NightConfig.getNightStartHour(), end = NightConfig.getNightEndHour();
+        try {
+            int hour = LocalDateTime.now().getHour();
+            NightConfig.updateNightHours((hour + 2) % 24, (hour + 3) % 24);
+            var current = new ChargingSchedule();
+            current.setId(5L); current.setStartTimestamp(now - 1000); current.setEndTimestamp(now + 3_600_000);
+            var status = new de.zeus.power.model.BatteryStatusResponse(); status.setRsoc(60);
+            when(bms.getCurrentBatteryStatus()).thenReturn(status);
+            when(bms.getRelativeStateOfCharge()).thenReturn(60);
+            when(utils.projectRsocAt(anyLong(), eq(60), eq(bms))).thenReturn(60);
+            when(scheduleRepo.findAll()).thenReturn(List.of(current));
+            var weather = mock(WeatherForecastService.class);
+            inject(service, "weatherForecastService", weather);
+            inject(service, "pvOnlyEnabled", true);
+            inject(service, "weatherWaitMaxMinutes", 120);
+            inject(service, "weatherWaitMinRsoc", 45);
+            when(weather.isEnabled()).thenReturn(true);
+            when(weather.findSunnySlot(anyLong(), anyLong())).thenReturn(java.util.Optional.of(now + 600_000));
+            when(utils.canDeferChargingUntil(anyLong(), anyList(), eq(bms))).thenReturn(true, false, true);
+            Boolean first = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "shouldDefer", current, now);
+            org.junit.jupiter.api.Assertions.assertTrue(first);
+            Boolean insufficientTime = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "shouldDefer", current, now + 1000);
+            assertFalse(insufficientTime);
+            when(weather.findSunnySlot(anyLong(), anyLong())).thenReturn(java.util.Optional.empty());
+            Boolean cloudy = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "shouldDefer", current, now + 2000);
+            assertFalse(cloudy);
+        } finally { NightConfig.updateNightHours(start, end); }
+    }
+
+    @Test void lateCheapNightWindowRemainsEligibleUntilConfiguredEnd() {
+        int start = NightConfig.getNightStartHour(), end = NightConfig.getNightEndHour();
+        try {
+            var now = LocalDateTime.now();
+            NightConfig.updateNightHours(now.getHour(), (now.getHour() + 2) % 24);
+            long boundary = now.withMinute(0).withSecond(0).withNano(0).plusHours(2)
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+            var expensive = price(System.currentTimeMillis() + 60_000, 40);
+            var cheapLate = price(boundary - 900_000, 1);
+            cheapLate.setEndTimestamp(boundary);
+            var prices = mock(MarketPriceRepository.class);
+            when(prices.findAll()).thenReturn(List.of(expensive, cheapLate));
+            inject(service, "marketPriceRepository", prices);
+            inject(service, "maxNighttimePeriods", 1);
+            when(bms.getRelativeStateOfCharge()).thenReturn(50);
+            when(utils.calculateRequiredCapacity(50)).thenReturn(1000.0);
+            when(utils.convertToChargingSchedule(any())).thenAnswer(call -> {
+                MarketPrice p = call.getArgument(0);
+                var s = new ChargingSchedule(); s.setStartTimestamp(p.getStartTimestamp()); s.setEndTimestamp(p.getEndTimestamp()); s.setPrice(p.getPriceInCentPerKWh()); return s;
+            });
+            List<ChargingSchedule> selected = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "optimizeNighttimeCharging");
+            assertEquals(1, selected.size());
+            assertEquals(cheapLate.getStartTimestamp(), selected.getFirst().getStartTimestamp());
+        } finally { NightConfig.updateNightHours(start, end); }
+    }
+
     @Test
     void monitorsUnexpectedGridChargingAtTargetEvenWithoutPrices() {
         long now = System.currentTimeMillis();
@@ -118,6 +175,71 @@ class ChargingManagementServiceTest {
         status.setOperatingMode("2");
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorGridCharge", now, status);
         verify(guard).tick(eq(now), eq(now + 60_000), eq(now + 60_000), eq(status));
+    }
+
+    @Test void demandChargingWorksWithoutAnyPriceWindowAndStopsWhenReserveRecovers() {
+        long now = System.currentTimeMillis();
+        inject(service, "reserve", 20);
+        when(scheduleRepo.findAll()).thenReturn(List.of());
+        when(bms.scheduleHoldTick()).thenReturn(true);
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(21);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
+        verify(bms).scheduleHoldTick();
+        status.setRsoc(40);
+        when(utils.projectRsocAt(anyLong(), eq(40), eq(bms))).thenReturn(34);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 60_000, status);
+        verify(bms).returnToConfiguredControl(true);
+    }
+
+    @Test void demandChargingRespectsExplicitPauseAndManualCharging() {
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(5);
+        when(bms.isManualIdleActive()).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", System.currentTimeMillis(), status);
+        when(bms.isManualIdleActive()).thenReturn(false);
+        when(bms.isForcedChargingActive()).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", System.currentTimeMillis(), status);
+        verify(bms, never()).scheduleHoldTick();
+    }
+
+    @Test void demandChargingWaitsForGridGuardLeaseEvenBelowReserve() {
+        long now = System.currentTimeMillis();
+        var guard = mock(GridChargeGuard.class);
+        inject(service, "gridGuard", guard);
+        when(guard.activeLeaseUntil(now)).thenReturn(now + 20_000);
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(5);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
+        verify(bms, never()).scheduleHoldTick();
+    }
+
+    @Test void demandChargeHasHysteresisAboveItsStartThreshold() {
+        long now = System.currentTimeMillis();
+        inject(service, "reserve", 20);
+        when(scheduleRepo.findAll()).thenReturn(List.of());
+        when(bms.scheduleHoldTick()).thenReturn(true);
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(24);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
+        status.setRsoc(28);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 60_000, status);
+        verify(bms, times(2)).scheduleHoldTick();
+        verify(bms, never()).resetToAutomaticMode(true);
+    }
+
+    @Test void reserveRiskOverridesPriceAndWeatherDeferral() {
+        long now = System.currentTimeMillis();
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(5);
+        when(bms.getCurrentBatteryStatus()).thenReturn(status);
+        var current = new ChargingSchedule();
+        current.setId(1L);
+        current.setStartTimestamp(now - 1000);
+        current.setEndTimestamp(now + 60_000);
+        Boolean defer = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "shouldDefer", current, now);
+        assertFalse(defer);
+        verify(utils, never()).shouldWaitForCheaperWindow(any(), anyList(), any());
     }
 
     @Test
@@ -198,6 +320,18 @@ class ChargingManagementServiceTest {
         service.scheduleNightIdleWindowTasks();
 
         verify(taskScheduler, never()).schedule(any(Runnable.class), any(Date.class));
+    }
+
+    @Test void nightEndTaskReschedulesItselfForFollowingNights() {
+        when(utils.isNightChargingIdle()).thenReturn(true);
+        when(taskScheduler.schedule(any(Runnable.class), any(Date.class))).thenReturn(mock(ScheduledFuture.class));
+        when(bms.endNightIdleAndHandBack()).thenReturn(true);
+        service.scheduleEndOfNightResetTask();
+        var callback = ArgumentCaptor.forClass(Runnable.class);
+        verify(taskScheduler).schedule(callback.capture(), any(Date.class));
+        callback.getValue().run();
+        verify(bms).endNightIdleAndHandBack();
+        verify(taskScheduler, times(2)).schedule(any(Runnable.class), any(Date.class));
     }
 
     @Test

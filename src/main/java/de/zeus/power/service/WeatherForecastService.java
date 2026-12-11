@@ -49,6 +49,9 @@ public class WeatherForecastService {
     @Value("${weather.sunny-threshold:40}")
     private int sunnyThresholdPct;
 
+    @Value("${weather.wait.min.radiation.wm2:150}")
+    private double minRadiationWm2 = 150;
+
     /** Max hours to look ahead (guard in case wait window is very long). */
     @Value("${weather.lookahead.hours:12}")
     private int lookaheadHours;
@@ -144,14 +147,15 @@ public class WeatherForecastService {
         long end = Math.min(latest, now + lookaheadHours * HOUR);
         if (end <= now) return Optional.empty();
         var hours = snapshot(now);
-        return hours.subMap(now, false, end, true).entrySet().stream()
+        long currentHour = Math.floorDiv(now, HOUR) * HOUR;
+        return hours.subMap(currentHour, true, end, true).entrySet().stream()
                 .filter(e -> !ChargingUtils.isNight(e.getKey()) && e.getValue().cover <= sunnyThresholdPct)
                 .filter(e -> {
                     // Radiation timestamp is the END of the averaging interval.
                     Hour next = hours.get(e.getKey() + HOUR);
-                    return next != null && next.radiation > 0;
+                    return next != null && next.radiation >= Math.max(1, minRadiationWm2);
                 })
-                .map(java.util.Map.Entry::getKey).findFirst();
+                .map(e -> Math.max(now, e.getKey())).findFirst();
     }
 
     /** Shadow-only grid target. Reserve must cover every prefix before the forecast PV arrives. */

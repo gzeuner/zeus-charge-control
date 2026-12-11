@@ -2,7 +2,7 @@
 # This template contains only supported settings. Keep tokens and local IPs private.
 
 # Web UI. Localhost is safest; choose a deliberate LAN/reverse-proxy binding if needed.
-server.address=${SERVER_ADDRESS:0.0.0.0}
+server.address=${SERVER_ADDRESS:localhost}
 server.port=${SERVER_PORT:8080}
 spring.h2.console.enabled=false
 spring.thymeleaf.cache=true
@@ -17,9 +17,14 @@ spring.jpa.hibernate.ddl-auto=update
 battery.url=${BATTERY_URL:}
 battery.authToken=${BATTERY_AUTH_TOKEN:}
 battery.time-zone=${BATTERY_TIME_ZONE:Europe/Berlin}
+# Zeus switches Manual (1) / Automatic self-consumption (2); never writes mode 11.
+# Mode 2 is not suitable for sonnenBatterie 10 Hybrid. See docs/battery-control.md.
+battery.operating-mode.enabled=${BATTERY_OPERATING_MODE_ENABLED:true}
 # Example values, please adjust to your installation.
 battery.inverter.max.watts=${BATTERY_INVERTER_MAX_WATTS:5000}
 battery.grid.import.limit.watts=${BATTERY_GRID_IMPORT_LIMIT_WATTS:5000}
+# Battery-only limit; independent of the wallbox. Set both battery limits to its actual maximum for full-rate charging.
+battery.charging.efficiency=${BATTERY_CHARGING_EFFICIENCY:0.9}
 battery.capacity.installed-modules=${BATTERY_INSTALLED_MODULES:1}
 battery.capacity.module-usable-capacity-wh=${BATTERY_MODULE_USABLE_CAPACITY_WH:5000}
 # Example seasonal targets, please adjust to your reserve and usage.
@@ -39,8 +44,11 @@ battery.manual.hold.ms=${BATTERY_MANUAL_HOLD_MS:900000}
 battery.manual.idle.hold.ms=${BATTERY_MANUAL_IDLE_HOLD_MS:900000}
 battery.schedule.hold.ms=${BATTERY_SCHEDULE_HOLD_MS:600000}
 battery.night.pause.watts=${BATTERY_NIGHT_PAUSE_WATTS:1}
+# Night discharge protection: PV, planned and manual charging remain possible.
 battery.nightChargingIdle=${BATTERY_NIGHT_CHARGING_IDLE:false}
 battery.handback.debounce.ms=${BATTERY_HANDBACK_DEBOUNCE_MS:60000}
+# Monitoring interval. With mode control, identical setpoints are not resent.
+# With operating-mode.enabled=false, this remains the setpoint refresh interval.
 battery.setpoint.refresh.ms=${BATTERY_SETPOINT_REFRESH_MS:0}
 battery.night.state.path=${BATTERY_NIGHT_STATE_PATH:./data/night-idle.state}
 # Example floor, please adjust to your battery and usage.
@@ -58,13 +66,14 @@ tibber.marketdata.url=${TIBBER_MARKETDATA_URL:https://api.tibber.com/v1-beta/gql
 tibber.authToken=${TIBBER_AUTH_TOKEN:}
 
 # Charging-plan behavior. Adjust these only if you want to tune the planner.
+scheduling.reserve.buffer.pct=${SCHEDULING_RESERVE_BUFFER_PCT:5}
+scheduling.demand.lookahead.minutes=${SCHEDULING_DEMAND_LOOKAHEAD_MINUTES:120}
 scheduling.wait.min.savings.ct=${SCHEDULING_WAIT_MIN_SAVINGS_CT:1.0}
 scheduling.wait.min.savings.pct=${SCHEDULING_WAIT_MIN_SAVINGS_PCT:0.05}
 scheduling.wait.max.delay.minutes=${SCHEDULING_WAIT_MAX_DELAY_MINUTES:120}
 scheduling.wait.max.defer.hours=${SCHEDULING_WAIT_MAX_DEFER_HOURS:6}
 scheduling.wait.min.price.diff.cents=${SCHEDULING_WAIT_MIN_PRICE_DIFF_CENTS:0.5}
 scheduling.wait.relative.drop.pct=${SCHEDULING_WAIT_RELATIVE_DROP_PCT:5}
-scheduling.night.latestStart.offset.minutes=${SCHEDULING_NIGHT_LATEST_START_OFFSET_MINUTES:60}
 scheduling.daytime.lookahead.hours=${SCHEDULING_DAYTIME_LOOKAHEAD_HOURS:12}
 nighttime.max.periods=${NIGHTTIME_MAX_PERIODS:2}
 scheduling.catchup.enabled=${SCHEDULING_CATCHUP_ENABLED:true}
@@ -86,6 +95,7 @@ weather.api.base-url=${WEATHER_API_BASE_URL:https://api.open-meteo.com/v1/foreca
 # weather.api.longitude=<LONGITUDE>
 weather.api.hourly-params=${WEATHER_API_HOURLY_PARAMS:cloudcover}
 weather.sunny-threshold=${WEATHER_SUNNY_THRESHOLD_PERCENT:40}
+weather.wait.min.radiation.wm2=${WEATHER_WAIT_MIN_RADIATION_WM2:150}
 weather.lookahead.hours=${WEATHER_LOOKAHEAD_HOURS:12}
 weather.wait.max.minutes=${WEATHER_WAIT_MAX_MINUTES:120}
 weather.wait.min.rsoc=${WEATHER_WAIT_MIN_RSOC:45}
@@ -111,6 +121,8 @@ wallbox.phases=${WALLBOX_PHASES:3}
 wallbox.voltage=${WALLBOX_VOLTAGE:230}
 wallbox.min-current-a=${WALLBOX_MIN_CURRENT_A:6}
 wallbox.max-current-a=${WALLBOX_MAX_CURRENT_A:16}
+# 0 disables the optional aggregate site-import cap. POWER then permits full EV and battery rates in parallel.
+# Hardware/charger ceilings still apply. ECO/SMART deliberately follow PV/reserve policies.
 wallbox.grid-limit-watts=${WALLBOX_GRID_LIMIT_WATTS:0}
 wallbox.config-file=${WALLBOX_CONFIG_FILE:./config/application.properties}
 

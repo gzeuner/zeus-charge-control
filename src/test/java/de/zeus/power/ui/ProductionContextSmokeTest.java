@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -47,7 +48,8 @@ class ProductionContextSmokeTest {
 
     @Test void productionStartsAndRendersWithoutHardwareAndWithoutTestEndpoints() throws Exception {
         mvc.perform(get("/charging-status?lang=de")).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Deine Energie. Bestens geplant.")));
+                .andExpect(content().string(containsString("Deine Energie. Bestens geplant.")))
+                .andExpect(content().string(matchesPattern("(?s).*/css/darkmode-[a-f0-9]{32}\\.css.*")));
         mvc.perform(get("/current-status")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.batteryAvailable").value(false))
                 .andExpect(jsonPath("$.batteryNotConfigured").value(true));

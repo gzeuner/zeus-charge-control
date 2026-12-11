@@ -4,7 +4,13 @@
     <th:block th:fragment="topbar">
       <header class="app-topbar">
         <a class="topbar-brand" th:href="@{/charging-status}"
-          ><span class="brand-word">zeus<span class="brand-dot">.</span></span
+          ><img
+            class="brand-mark"
+            th:src="@{/images/zeus-tt-mark.svg}"
+            width="44"
+            height="44"
+            alt=""
+          /><span class="brand-word">zeus<span class="brand-dot">.</span></span
           ><span class="brand-divider"></span
           ><span class="brand-product">CHARGE CONTROL</span></a
         >
@@ -48,8 +54,12 @@
           </p>
         </div>
         <div class="hero-meta">
-          <span class="connection-state" id="connectionState" role="status"
-            ><span class="live-dot"></span
+          <span
+            class="connection-state"
+            id="connectionState"
+            data-signal="off"
+            role="status"
+            ><span class="live-dot" aria-hidden="true"></span
             ><span id="connectionLabel" th:text="#{ui.connecting}"
               >Connecting…</span
             ></span
@@ -108,8 +118,11 @@
               </div>
             </div>
             <div class="storage-detail">
-              <span class="activity-badge"
-                ><span class="live-dot"></span
+              <span
+                class="activity-badge"
+                id="batteryActivity"
+                data-signal="off"
+                ><span class="live-dot" aria-hidden="true"></span
                 ><span
                   id="activityValue"
                   th:text="${!batteryAvailable} ? #{ui.unknown} : (${batteryStatus.batteryCharging} ? #{ui.charging} : (${batteryStatus.batteryDischarging} ? #{ui.discharging} : #{ui.standby}))"
@@ -305,7 +318,7 @@
                 ><strong data-role="label" th:text="#{ui.pauseAction}"
                   >Pause battery</strong
                 ><small th:text="#{ui.pauseHelp}"
-                  >Hold charging and discharging at ~1 W</small
+                  >Pause charging and discharging</small
                 ></span
               ><i class="fas fa-check action-check" aria-hidden="true"></i>
             </button>
@@ -333,7 +346,12 @@
             ><strong><span id="setpointValue">—</span> W</strong>
           </p>
         </section>
-        <section class="panel settings-panel" aria-labelledby="nightTitle">
+        <section
+          class="panel settings-panel"
+          id="nightPanel"
+          data-signal="off"
+          aria-labelledby="nightTitle"
+        >
           <div class="settings-title">
             <span class="night-icon"
               ><i class="fas fa-moon" aria-hidden="true"></i
@@ -346,8 +364,11 @@
               >
                 Quiet hours
               </h2>
-              <p id="nightState" class="muted" th:text="#{ui.nightDisabled}">
-                Disabled
+              <p class="night-state">
+                <span class="status-led" aria-hidden="true"></span
+                ><span id="nightState" th:text="#{ui.nightDisabled}"
+                  >Disabled</span
+                >
               </p>
             </div>
             <button
@@ -357,15 +378,52 @@
               role="switch"
               aria-checked="false"
               data-ui-action="true"
+              aria-describedby="nightExplanation"
               th:attr="aria-label=#{ui.quietHours}"
               th:disabled="${!batteryAvailable}"
             >
               <span></span>
             </button>
           </div>
-          <p class="panel-description" th:text="#{ui.quietHelp}">
-            After nightly charging, hold the battery until morning to avoid
-            discharging.
+          <div
+            class="night-summary"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <p id="nightExplanation" th:text="#{ui.nightDisabledHelp}">
+              Off · charging plan stays active.
+            </p>
+            <dl class="night-signals">
+              <div id="protectionSignal" data-signal="off">
+                <dt th:text="#{ui.dischargeProtection}">
+                  Discharge protection
+                </dt>
+                <dd>
+                  <span class="status-led" aria-hidden="true"></span
+                  ><span id="protectionValue" th:text="#{ui.protectionOff}"
+                    >Off</span
+                  >
+                </dd>
+              </div>
+              <div id="gridSignal" data-signal="off">
+                <dt th:text="#{ui.gridCharging}">Grid charging</dt>
+                <dd>
+                  <span class="status-led" aria-hidden="true"></span
+                  ><span id="gridValue" th:text="#{ui.gridAllowed}"
+                    >According to plan</span
+                  >
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <p class="next-grid-window">
+            <i class="fas fa-calendar-check" aria-hidden="true"></i
+            ><span
+              ><span th:text="#{ui.nextGridWindow}"
+                >Next planned grid charge</span
+              ><strong id="nextGridWindow">—</strong></span
+            >
           </p>
           <form id="nightWindowForm" novalidate>
             <div class="night-window-body">
