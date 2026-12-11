@@ -28,7 +28,7 @@ These versions describe the checked project contents, based on the Maven artifac
 | Roboto font                   | 3.009; local v47 subset | SIL OFL 1.1                                        |
 | Maven Enforcer                | 3.7.0                   | Apache-2.0; build tool / Build-Werkzeug            |
 | Playwright                    | 1.65.1                  | Apache-2.0; development only / nur Entwicklung     |
-| axe Playwright                | 4.14.0                  | MPL-2.0; development only / nur Entwicklung        |
+| axe Playwright                | 4.14.1                  | MPL-2.0; development only / nur Entwicklung        |
 | Prettier                      | 3.10.1                  | MIT; development only / nur Entwicklung            |
 
 Die Übersicht nennt zentrale Java-Komponenten; sie ersetzt nicht die vollständigen Lizenzhinweise der einzelnen Artefakte. Die unveränderte H2-Abhängigkeit wird ohne Gewähr bereitgestellt; ihre Original-Lizenz enthält die vollständigen Bedingungen und Haftungshinweise.
