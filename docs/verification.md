@@ -1,5 +1,72 @@
 # Verification - Zeus Charge Control 4.0.0
 
+## Aktueller Stand / Current publication baseline — 2026-12-11
+
+| Prüfung / Check | Ergebnis / Result |
+| --- | --- |
+| Vollständiger Java-Build / Full Java verification | **166 passed**, zero failures/errors/skips; `mvn -B -o verify` |
+| Vollständige Browser-Suite / Full browser suite | **102 passed**, zero failures; desktop, tablet and mobile |
+| Lizenzseiten / Licence pages | DE/EN, installed browser versions, all seven local original notices, all five themes, responsive layouts and axe checks: PASS |
+| Formatierung / Formatting | `npm run format:check` and `git diff --check`: PASS |
+| Veröffentlichungsprüfung / Publication audit | See [DE/EN audit record](publication-check.md) |
+
+Die README, Betriebsanleitung, GUI-Beschreibung und Lizenzhinweise wurden aktualisiert; für die Detailbeschreibungen zu Batterie und GUI gibt es deutsche und englische Fassungen. Die Roboto-Metadaten belegen Version 3.009 mit Open Font License; der Originaltext wird lokal ausgeliefert. Lizenzlinks sind zusätzlich unterstrichen. Nach dieser reinen Ressourcen-Korrektur wurde das JAR mit `mvn -o package -DskipTests` neu erstellt und die gesamte Browser-Suite erneut erfolgreich ausgeführt. Die Java-Quellen änderten sich seit dem erfolgreichen Java-Lauf nicht.
+
+The README, operation guide, GUI description and licence notices were refreshed. Battery and GUI details have German and English versions. Roboto metadata identifies version 3.009 and the Open Font License; its original notice is bundled locally. Licence links are underlined as well as coloured. The resource-only correction was packaged after the successful Java verification and before the final full browser run; Java sources did not change afterwards.
+
+Alle Hardwaredienste sind simuliert. Chromium-Geräteemulation ersetzt keine Prüfung auf echten Geräten oder in Safari/Firefox. / Hardware-facing services are simulated; Chromium emulation does not establish physical-device, Safari or Firefox compatibility.
+
+Die folgenden Abschnitte dokumentieren frühere Prüfschritte. / The sections below retain earlier verification records.
+
+## LED column alignment — 2026-12-11
+
+The two quiet-hours status rows now use identical column widths, aligning LEDs and status text independently of text length. The focused status/screenshot suite passed **30 tests** across desktop, tablet and mobile, including measured horizontal positions in both languages and all five themes at 320–1440 CSS px. Formatting and whitespace checks passed; the executable JAR and all 18 screenshots were refreshed. This follow-up changes CSS only; Java tests were not repeated.
+
+## Cache and concise quiet-hours follow-up — 2026-12-11
+
+| Check | Result |
+| --- | --- |
+| `mvn -B -o verify` | **166 passed**, zero failures/errors/skips; updated executable JAR produced |
+| Final `npx playwright test` | **96 passed**, zero failures; desktop, tablet and mobile |
+| `npm run format:check` and `git diff --check` | PASS |
+
+Quiet hours now have one short state-dependent explanation instead of a fixed paragraph plus a second explanation. LEDs are 12 px. Browser tests repeatedly toggle the real fixture endpoint in both languages and verify the switch, explanation, rendered LED dimensions and colour. Existing responsive, theme and accessibility checks pass, and all 18 review captures were refreshed.
+
+Spring MVC now serves content-versioned asset URLs through `ResourceUrlEncodingFilter` and requires cache revalidation. Integration tests verify versioned resources and HTTP headers, including production wiring. Browser tests verify that unversioned dashboard CSS/JS URLs are not requested; valid servlet session suffixes on versioned URLs are supported. The user confirmed browser caching as the cause of the originally reported mixed old/new dashboard.
+
+## GUI, status lights and quiet hours — 2026-12-11
+
+| Check | Result |
+| --- | --- |
+| `mvn -B -o verify` | **165 passed**, zero failures/errors/skips; executable JAR produced |
+| Final `npx playwright test` | **90 passed**, zero failures; desktop, tablet and mobile |
+| `npm run format:check` and `git diff --check` | PASS |
+| Responsive checks | PASS at 320, 390, 768, 834, 1024 and 1440 CSS px, both languages and all five themes |
+| Axe WCAG A/AA checks | PASS for all themes, the confirmation dialog and active quiet-hours states |
+| JAR resources | Current JS, CSS and TT SVG verified against source SHA-256; no UI fixture classes included |
+| Review images | 18 updated captures: five themes plus active quiet hours across three device profiles |
+
+The final resource-only update was packaged with `mvn -B -o package -DskipTests` after the successful Java verification and before the final 90-test browser run. Browser checks cover actual LED colours, independent night/grid signals, planned and manual charging during quiet hours, restored protection, manual pause, unexpected discharge, pending handback, stale/missing battery data, schedule ordering/expiry and unchanged live-text announcements. New status scenarios also assert that no uncaught JavaScript errors occur.
+
+The existing local battery-control implementation was retained. No production service or physical device was operated. The device profiles use Chromium emulation; physical devices, Safari and Firefox were not tested. See [GUI analysis and implementation](gui-improvements.md) and [screenshots](screenshots.md).
+
+## Battery control update — 2026-12-05
+
+| Check | Result |
+| --- | --- |
+| Maven clean build before final rechecks, followed by final `mvn -B -o verify` | PASS; executable JAR produced |
+| Final backend suite | **164 passed**, zero failures/errors/skips |
+| Final full Playwright desktop/mobile suite | **46 passed** |
+| Formatting (`npm run format:check`) and whitespace (`git diff --check`) | PASS |
+
+Coverage includes the actual HTTP/form contract for Manual (1) and Automatic (2), readback failures, rejected writes, duplicate suppression, zero-watt pause, recovery of a previous user pause, pending handbacks, restart reconciliation and stale scheduled callbacks. Charging-plan tests cover reserve risk without price data, current household demand, recent discharge, efficiency, gaps/overlaps, hysteresis and night transitions. Browser checks include German/English actual manual-mode display, wallbox controls, accessibility and responsive layouts.
+
+The follow-up night/weather recheck adds separate night ownership, PV charging under discharge protection, scheduled/manual charging with night protection on and off, return to night protection at cycle completion, subsequent cycles, daily end-task renewal and no 05:45 cutoff. Combined policy tests request **5 kW battery charging and 3 × 16 A EV charging simultaneously**. Forecast tests cover cloud cover, minimum radiation, the current sunny hour and sufficient remaining grid-charge time. The clean build and final repeat both passed; the full desktop/mobile suite again passed all 46 tests.
+
+Hardware-facing services are simulated. No live battery/wallbox command or production deployment was performed. [Analysis, behavior and operator configuration](battery-control.md).
+
+## Earlier dashboard verification
+
 Verification date: **2026-10-25**.
 
 ## Results

@@ -37,6 +37,7 @@
       window.AppData = {
         translations: {
           automatic: /*[[#{ui.automatic}]]*/ "Automatic",
+          manual: /*[[#{ui.manual}]]*/ "Manual",
           idle: /*[[#{ui.paused}]]*/ "Paused",
           charging: /*[[#{ui.charging}]]*/ "Charging",
           discharging: /*[[#{ui.discharging}]]*/ "Discharging",
@@ -75,6 +76,28 @@
           nightEnabled: /*[[#{ui.nightEnabled}]]*/ "Enabled",
           nightDisabled: /*[[#{ui.nightDisabled}]]*/ "Disabled",
           nightActive: /*[[#{ui.nightActive}]]*/ "Active now",
+          nightProtection:
+            /*[[#{ui.nightProtection}]]*/ "Discharge protection is active.",
+          nightWaiting: /*[[#{ui.nightWaiting}]]*/ "Quiet hours are enabled.",
+          nightGridCharging:
+            /*[[#{ui.nightGridCharging}]]*/ "Grid charging takes priority; discharge protection resumes afterwards.",
+          nightDisabledHelp:
+            /*[[#{ui.nightDisabledHelp}]]*/ "Quiet hours are disabled.",
+          nightPending:
+            /*[[#{ui.nightPending}]]*/ "Discharge protection is unconfirmed.",
+          nightPaused:
+            /*[[#{ui.nightPaused}]]*/ "The battery is manually paused.",
+          nightDischarging:
+            /*[[#{ui.nightDischarging}]]*/ "The battery reports discharging.",
+          protectionActive: /*[[#{ui.protectionActive}]]*/ "Active now",
+          protectionWaiting: /*[[#{ui.protectionWaiting}]]*/ "Scheduled",
+          protectionOff: /*[[#{ui.protectionOff}]]*/ "Off",
+          protectionPending: /*[[#{ui.protectionPending}]]*/ "Unconfirmed",
+          gridAllowed: /*[[#{ui.gridAllowed}]]*/ "According to plan",
+          gridPlannedActive:
+            /*[[#{ui.gridPlannedActive}]]*/ "Planned charge running",
+          gridManualActive: /*[[#{ui.gridManualActive}]]*/ "Manually started",
+          noGridWindow: /*[[#{ui.noGridWindow}]]*/ "No charging window planned",
           now: /*[[#{ui.now}]]*/ "Now",
           lastUpdated: /*[[#{ui.lastUpdated}]]*/ "Updated",
           configured:
@@ -97,8 +120,12 @@
     <a class="skip-link" href="#main" th:text="#{ui.skip}">Skip to content</a>
     <nav class="app-rail" th:attr="aria-label=#{ui.navigation}">
       <a class="rail-logo" href="#main" aria-label="Zeus"
-        ><i class="fas fa-bolt" aria-hidden="true"></i
-      ></a>
+        ><img
+          th:src="@{/images/zeus-tt-mark.svg}"
+          width="40"
+          height="40"
+          alt=""
+      /></a>
       <a
         class="rail-link active"
         href="#main"

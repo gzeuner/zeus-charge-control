@@ -59,6 +59,11 @@ public class UiTestApplication {
         when(service.getLastSetpointW()).thenAnswer(call -> state.forced ? 4600 : state.paused ? 1 : 0);
         when(service.initCharging(anyBoolean())).thenAnswer(call -> { if (state.reject) return false; state.forced = true; state.paused = false; return true; });
         when(service.resetToAutomaticMode(anyBoolean())).thenAnswer(call -> { if (state.reject) return false; state.forced = false; state.paused = false; return true; });
+        when(service.returnToConfiguredControl(anyBoolean())).thenAnswer(call -> {
+            boolean ok = service.resetToAutomaticMode(call.getArgument(0));
+            if (ok) state.nightActive = state.nightEnabled && ChargingUtils.isNight(System.currentTimeMillis());
+            return ok;
+        });
         when(service.disableNightIdleAndHandBack()).thenAnswer(call -> { state.nightActive = false; return !state.reject; });
         when(service.pauseWithTinySetpoint()).thenAnswer(call -> !state.reject);
         doAnswer(call -> { state.paused = call.getArgument(0); return null; }).when(service).setManualIdleActive(anyBoolean());
@@ -114,7 +119,7 @@ public class UiTestApplication {
             status.setBatteryCharging(!paused); status.setBatteryDischarging(false);
             status.setPacTotalW(paused ? 1 : forced ? 4600 : 2040);
             status.setProductionW(3200); status.setConsumptionW(1160);
-            status.setOperatingMode("2"); status.setSystemStatus("OnGrid");
+            status.setOperatingMode(forced || paused || nightActive ? "1" : "2"); status.setSystemStatus("OnGrid");
             return status;
         }
         public List<MarketPrice> prices() {

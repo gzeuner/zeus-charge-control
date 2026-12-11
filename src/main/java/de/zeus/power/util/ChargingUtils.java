@@ -43,8 +43,12 @@ public class ChargingUtils {
     @Value("${battery.grid.import.limit.watts:4600}")
     private int gridChargeWatts = 4600;
 
+    @Value("${battery.charging.efficiency:0.9}")
+    private double chargingEfficiency = 0.9;
+
     public double deliverableWh(long start, long end) {
-        return Math.max(0L, end - start) / 3_600_000.0 * Math.max(0, Math.min(gridChargeWatts, chargingPointInWatt));
+        return Math.max(0L, end - start) / 3_600_000.0 * Math.max(0, Math.min(gridChargeWatts, chargingPointInWatt))
+                * Math.max(0.01, Math.min(1.0, chargingEfficiency));
     }
 
     @Value("${battery.nightChargingIdle:false}")
@@ -69,6 +73,9 @@ public class ChargingUtils {
     /** RSOC safety floor (%) we should not undershoot while waiting. */
     @Value("${battery.rsoc.min.floor:15}")
     private int rsocMinFloor;
+
+    @Value("${scheduling.reserve.buffer.pct:5}")
+    private int reserveBuffer = 5;
 
     /** Fallback hourly RSOC drop (%) when history is missing or not meaningful. */
     @Value("${battery.rsoc.drop.default.per.hour:3.0}")
@@ -113,8 +120,10 @@ public class ChargingUtils {
     }
 
     public int calculateRequiredPeriods(double requiredCapacity, int totalPeriods) {
-        int requiredPeriods = (int) Math.ceil(requiredCapacity / chargingPointInWatt);
-        return Math.min(requiredPeriods, totalPeriods);
+        double hourlyEnergy = deliverableWh(0, 3_600_000L);
+        if (hourlyEnergy <= 0) return 0;
+        int requiredPeriods = (int) Math.ceil(Math.max(0, requiredCapacity) / hourlyEnergy);
+        return Math.min(requiredPeriods, Math.max(0, totalPeriods));
     }
 
     public List<ChargingSchedule> getFutureChargingSchedules(List<ChargingSchedule> schedules, long currentTime) {
@@ -132,15 +141,13 @@ public class ChargingUtils {
 
         int targetRsoc = currentTargetStateOfCharge();
         if (currentRsoc >= targetRsoc) {
+            // Hold ticks enforce the zero-watt night pause; do not briefly hand back between them.
+            if (isNight && nightChargingIdle) return;
             long last = lastHandBackTs.get();
             long now = System.currentTimeMillis();
             if (now - last < handBackDebounceMs) return;
 
-            if (isNight && nightChargingIdle) {
-                if (batteryManagementService.resetToAutomaticMode()) lastHandBackTs.set(now);
-            } else if (!isNight) {
-                if (batteryManagementService.resetToAutomaticMode()) lastHandBackTs.set(now);
-            }
+            if (batteryManagementService.resetToAutomaticMode()) lastHandBackTs.set(now);
         }
     }
 
@@ -369,8 +376,8 @@ public class ChargingUtils {
 
         for (ChargingSchedule cand : candidates) {
             // (2) RSOC projection until the candidate start time
-            int projectedRsocAtStart = estimateRsocAt(cand.getStartTimestamp(), currentRsoc, bms.getRsocHistory());
-            if (projectedRsocAtStart < rsocMinFloor) {
+            int projectedRsocAtStart = projectRsocAt(cand.getStartTimestamp(), currentRsoc, bms);
+            if (projectedRsocAtStart <= rsocMinFloor + Math.max(0, reserveBuffer)) {
                 LogFilter.logDebug(ChargingUtils.class,
                         "Wait-check: reject {} ({}): RSOC projection {}% < floor {}%.",
                         DATE_FORMAT.format(new Date(cand.getStartTimestamp())), cand.getPrice(),
@@ -382,7 +389,7 @@ public class ChargingUtils {
             double deficitWh = Math.max(0.0, (currentTargetStateOfCharge() - projectedRsocAtStart)
                     * (batteryCapacityService.resolveTotalCapacityWh() / 100.0));
             double deliverableWh = computeDeliverableEnergyFrom(cand, futureWindows);
-            boolean timeSufficient = deliverableWh >= deficitWh;
+            boolean timeSufficient = deliverableWh >= deficitWh && canReachTargetFrom(cand, futureWindows, projectedRsocAtStart, bms);
 
             if (!timeSufficient) {
                 LogFilter.logDebug(ChargingUtils.class,
@@ -431,6 +438,62 @@ public class ChargingUtils {
         return Math.max(0, Math.min(100, projected));
     }
 
+    /** Include current net household load so a formerly flat or charging history cannot hide demand. */
+    public int projectRsocAt(long targetEpochMs, int currentRsoc, BatteryManagementService bms) {
+        double drop = projectedDropPerHour(bms);
+        double hours = Math.max(0L, targetEpochMs - System.currentTimeMillis()) / 3_600_000.0;
+        return (int) Math.max(0, Math.min(100, Math.floor(currentRsoc - drop * hours)));
+    }
+
+    private double projectedDropPerHour(BatteryManagementService bms) {
+        double drop = deriveDropPerHour(bms.getRsocHistory());
+        var status = bms.getCurrentBatteryStatus();
+        double capacity = batteryCapacityService.resolveTotalCapacityWh();
+        if (status != null && capacity > 0) {
+            double netLoad = Math.max(0.0, (double) status.getConsumptionW() - status.getProductionW());
+            drop = Math.max(drop, netLoad * 100.0 / capacity);
+        }
+        return drop;
+    }
+
+    /** A solar delay must leave both the reserve and sufficient planned grid-charge time intact. */
+    public boolean canDeferChargingUntil(long until, List<ChargingSchedule> windows, BatteryManagementService bms) {
+        int projected = projectRsocAt(until, bms.getRelativeStateOfCharge(), bms);
+        if (projected <= rsocMinFloor + Math.max(0, reserveBuffer)) return false;
+        var remaining = windows.stream().filter(s -> s.getEndTimestamp() > until)
+                .map(s -> {
+                    var clipped = copySchedule(s);
+                    clipped.setStartTimestamp(Math.max(until, s.getStartTimestamp()));
+                    return clipped;
+                }).sorted(Comparator.comparingLong(ChargingSchedule::getStartTimestamp)).toList();
+        if (remaining.isEmpty()) return false;
+        int atStart = projectRsocAt(remaining.getFirst().getStartTimestamp(), bms.getRelativeStateOfCharge(), bms);
+        return atStart > rsocMinFloor + Math.max(0, reserveBuffer)
+                && canReachTargetFrom(remaining.getFirst(), remaining, atStart, bms);
+    }
+
+    private boolean canReachTargetFrom(ChargingSchedule start, List<ChargingSchedule> windows, int rsoc,
+                                       BatteryManagementService bms) {
+        double capacity = batteryCapacityService.resolveTotalCapacityWh();
+        double energy = rsoc * capacity / 100.0;
+        double target = currentTargetStateOfCharge() * capacity / 100.0;
+        double floor = (rsocMinFloor + Math.max(0, reserveBuffer)) * capacity / 100.0;
+        double loadWatts = projectedDropPerHour(bms) * capacity / 100.0;
+        long coveredUntil = start.getStartTimestamp();
+        long horizon = coveredUntil + 12L * 3_600_000L;
+        for (var window : windows.stream().filter(s -> s.getStartTimestamp() >= start.getStartTimestamp()
+                && s.getStartTimestamp() < horizon).sorted(Comparator.comparingLong(ChargingSchedule::getStartTimestamp)).toList()) {
+            long windowStart = Math.max(coveredUntil, window.getStartTimestamp());
+            energy -= Math.max(0L, windowStart - coveredUntil) / 3_600_000.0 * loadWatts;
+            if (energy <= floor) return false;
+            long windowEnd = Math.min(horizon, window.getEndTimestamp());
+            energy = Math.min(capacity, energy + deliverableWh(windowStart, windowEnd));
+            if (energy >= target) return true;
+            coveredUntil = Math.max(coveredUntil, windowEnd);
+        }
+        return false;
+    }
+
     private double deriveDropPerHour(List<Map.Entry<Long, Integer>> history) {
         if (history == null || history.size() < 2) return defaultRsocDropPerHour;
 
@@ -444,7 +507,15 @@ public class ChargingUtils {
         // Smoothing: clamp to reasonable bounds
         double perHour = Math.max(0.0, Math.min(20.0, drop / dh));
         // Blend with default a bit to dampen outliers
-        return 0.7 * perHour + 0.3 * defaultRsocDropPerHour;
+        double recentRate = 0;
+        for (int i = history.size() - 2; i >= 0; i--) {
+            var sample = history.get(i);
+            long elapsed = last.getKey() - sample.getKey();
+            if (elapsed < 180_000) continue;
+            recentRate = Math.max(0, sample.getValue() - last.getValue()) / (elapsed / 3_600_000.0);
+            break;
+        }
+        return Math.max(Math.max(0, defaultRsocDropPerHour), Math.max(recentRate, 0.7 * perHour + 0.3 * defaultRsocDropPerHour));
     }
 
     private double computeDeliverableEnergyFrom(ChargingSchedule startWindow, List<ChargingSchedule> allWindows) {

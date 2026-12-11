@@ -1,67 +1,86 @@
-# Dependency upgrade — 4.0.0
+# Abhängigkeiten und Lizenzen / Dependencies and licences · 4.0.0
 
-Dependency baseline for version 4.0.0, checked on 2026-10-25 against Maven Central, the npm registry and official release notes.
+Stand / Updated: 2026-12-11. [Übersicht / Index](README.md).
 
-## Decisions
+## Grundlage / Baseline
 
-Spring Boot 3.5.11 first moved to 3.5.16 and passed the original 25 tests. The project then migrated to **4.1.2**, the current stable supported release. Spring Boot 3.5.16 is the final freely maintained 3.5 release; staying on that branch would not provide ongoing OSS maintenance. Java remains at the application's existing **21** language baseline.
+Die folgenden Angaben stammen aus `pom.xml`, den lokal aufgelösten Maven-Artefakten, `package.json`, `package-lock.json` und den eingebundenen Browser-Dateien. Sie dokumentieren den geprüften Projektstand, keine Aussage über die jeweils neueste verfügbare Version oder eine vollständige Sicherheitsprüfung.
 
-The migration uses the new `webmvc`, `restclient` and `aspectj` starters, the relocated `RestTemplateBuilder`, and Jackson 3's `tools.jackson` types. `com.fasterxml.jackson.annotation` annotations intentionally remain: Jackson 3 continues using that annotation package. Browser packages are pinned in `package-lock.json`; production still serves all assets locally.
+These versions describe the checked project contents, based on the Maven artifacts, package lock and bundled assets. They are not a claim about the latest available release or a complete vulnerability assessment. Java 21 is the language baseline; Node.js is needed only for development/browser tests.
 
-| Component | Before | After / decision |
-| --- | --- | --- |
-| Application | 3.0-RELEASE | **4.0.0** |
-| Spring Boot | 3.5.11 | **4.1.2**, managed compatible dependency set |
-| Spring Framework | Managed by Boot 3.5 | **7.0.10** |
-| Jackson databind | Jackson 2 | **3.1.7** |
-| Embedded Tomcat | 10.1 line | **11.0.27** |
-| Apache HttpClient | Boot 3.5 managed | **5.6.5** |
-| Hibernate ORM | 6.6 line | **7.4.13.Final** |
-| H2 | Boot 3.5 managed | **2.4.240** |
-| Thymeleaf | Boot 3.5 managed | **3.1.5.RELEASE** |
-| Spring Retry | Boot 3.5 managed | **2.0.13**, explicitly pinned; existing retry behavior retained |
-| Maven Enforcer | 3.6.3 after remote sync | **3.6.3**, already current |
-| Bootstrap CSS / JS | 5.3.5 | **5.3.8** |
-| Chart.js | 4.4.8 | **4.6.1** |
-| Luxon | 3.6.1 | **3.7.2** |
-| chartjs-adapter-luxon | 1.3.1 | **1.3.1**, current, retained |
-| Font Awesome Free | 6.7.2 | **7.3.1**, only core CSS and solid font shipped |
-| jQuery Slim | 3.7.1 | **Removed**, unused by the application and Bootstrap 5 |
-| Playwright | — | **1.64.1**, development only |
-| axe Playwright | — | **4.14.0**, development only |
-| Prettier | — | **3.9.10**, development only |
+| Komponente / Component        | Version                 | Lizenz / Licence                                   |
+| ----------------------------- | ----------------------- | -------------------------------------------------- |
+| Zeus Charge Control           | 4.0.0                   | Apache-2.0                                         |
+| Spring Boot / Spring Data JPA | 4.1.2                   | Apache-2.0                                         |
+| Spring Framework              | 7.0.10                  | Apache-2.0                                         |
+| Jackson core/databind         | 3.1.7                   | Apache-2.0                                         |
+| Apache Tomcat                 | 11.0.27                 | Apache-2.0                                         |
+| Apache HttpClient             | 5.6.5                   | Apache-2.0                                         |
+| Hibernate ORM                 | 7.4.13.Final            | Apache-2.0, according to the resolved artifact POM |
+| H2                            | 2.4.240                 | MPL-2.0 / EPL-1.0                                  |
+| Thymeleaf                     | 3.1.5.RELEASE           | Apache-2.0                                         |
+| Spring Retry                  | 2.0.13                  | Apache-2.0                                         |
+| Bootstrap CSS / JS            | 5.3.9                   | MIT                                                |
+| Font Awesome Free             | 7.3.1                   | CSS: MIT; font: SIL OFL 1.1                        |
+| Chart.js                      | 4.6.1                   | MIT                                                |
+| Luxon                         | 3.7.2                   | MIT                                                |
+| chartjs-adapter-luxon         | 1.3.1                   | MIT                                                |
+| Roboto font                   | 3.009; local v47 subset | SIL OFL 1.1                                        |
+| Maven Enforcer                | 3.7.0                   | Apache-2.0; build tool / Build-Werkzeug            |
+| Playwright                    | 1.65.1                  | Apache-2.0; development only / nur Entwicklung     |
+| axe Playwright                | 4.14.0                  | MPL-2.0; development only / nur Entwicklung        |
+| Prettier                      | 3.10.1                  | MIT; development only / nur Entwicklung            |
 
-Maven's compiler, test, resource and packaging plugins follow Spring Boot's managed versions instead of independent latest-version overrides. Maven 3.9.14 was used locally and meets the enforced ≥3.9 minimum. Node 22 is needed only for developer browser tooling; it is not part of the deployed Java application.
+Die Übersicht nennt zentrale Java-Komponenten; sie ersetzt nicht die vollständigen Lizenzhinweise der einzelnen Artefakte. Die unveränderte H2-Abhängigkeit wird ohne Gewähr bereitgestellt; ihre Original-Lizenz enthält die vollständigen Bedingungen und Haftungshinweise.
 
-## Java runtime
+This table lists key Java components, not every transitive artifact. The unmodified H2 dependency is provided without warranties; its original licence contains the full terms and liability notices.
 
-Build and run the application with a maintained Java 21 distribution and current security updates. Set `JAVA_HOME` to the selected JDK when building with Maven. The verification baseline uses Corretto 21.0.13.
+## Browser-Dateien und Schriften / Browser assets and fonts
 
-For deployment, use an up-to-date Java 21 installation on the target host. Existing file-based databases should be backed up and migration-tested separately before changing the production runtime; local persistence tests use disposable H2 databases.
+`scripts/vendor-assets.cjs` synchronisiert Browser-Dateien und deren Original-Lizenzen aus den festgeschriebenen npm-Paketen. Nicht direkt in minimierten Fremdbibliotheken editieren. Die separate Roboto-Datei bleibt erhalten; ihre Metadaten nennen Version 3.009 und die Open Font License. Sie wurde zuvor fälschlich als Apache-2.0 bezeichnet. Der passende Originaltext liegt jetzt ebenfalls lokal vor.
 
-## Reproducible browser assets and checks
+The vendor script copies browser files and original licences from pinned npm packages. Do not edit minified third-party files directly. The separately bundled Roboto file identifies version 3.009 and the Open Font License in its metadata; the previous Apache-2.0 notice was incorrect and has been corrected. Its original licence is now bundled locally.
+
+Lokale Originaltexte / Local original notices:
+
+- [Project · Apache-2.0](../src/main/resources/static/vendor-licenses/zeus-charge-control.txt)
+- [Bootstrap](../src/main/resources/static/vendor-licenses/bootstrap.txt)
+- [Font Awesome Free](../src/main/resources/static/vendor-licenses/fortawesomefontawesome-free.txt)
+- [Chart.js](../src/main/resources/static/vendor-licenses/chart.js.txt)
+- [Luxon](../src/main/resources/static/vendor-licenses/luxon.txt)
+- [chartjs-adapter-luxon](../src/main/resources/static/vendor-licenses/chartjs-adapter-luxon.txt)
+- [Roboto · SIL OFL 1.1](../src/main/resources/static/vendor-licenses/roboto.txt)
+
+Font Awesome wird als CSS und Schrift ausgeliefert; die in seinem Lizenztext ebenfalls beschriebene CC-BY-Lizenz betrifft SVG-/JS-Icons. Zeus liefert diese Font-Awesome-Iconformate hier nicht aus.
+
+Font Awesome is shipped as CSS and a font. Its separate CC-BY licence applies to SVG/JS icons, which are not shipped here. The TT mark is a project SVG adaptation of the supplied branding, not a Font Awesome icon.
+
+Die App-Infoseiten `/license?lang=de` und `/license?lang=en` sowie die statischen Kopien `license_de.html` und `license_en.html` verwenden dieselben Angaben. Browser-Dateien und Lizenztexte werden lokal ausgeliefert; die App benötigt kein CDN.
+
+The in-app and static licence pages use the same notices. Browser files and licence texts are served locally; the application needs no CDN. Upstream attribution and licence files must remain with redistributed assets.
+
+## Reproduzieren / Reproduce
+
+Mit JDK 21, Maven >= 3.9 und für Browser-Tests Node.js >= 22 / With JDK 21, Maven >= 3.9 and Node.js >= 22 for browser tooling:
 
 ```bash
+mvn -B verify
+mvn dependency:list -DincludeScope=runtime
 npm ci --ignore-scripts
 npm run vendor
-npm audit
 npm run format:check
+npm run test:ui
 ```
 
-`scripts/vendor-assets.cjs` copies only the required browser files and original licenses from pinned packages into `src/main/resources/static`. The original license texts are in `static/vendor-licenses`. Do not independently edit vendored minified files. Package updates also require `npm run vendor`; CI checks this correspondence.
+Der ausführbare JAR enthält die Java-Laufzeitabhängigkeiten. Die ZIP-Erstellung ergänzt Startskripte, eine neutrale Konfigurationsvorlage und lokale Lizenztexte. Private Konfiguration und Zugangsdaten gehören nicht ins Paket oder Repository. [Deployment](deployment.md).
 
-`npm audit` reported **0 known vulnerabilities** for the installed npm dependency tree. This result is time-specific and is not a claim that every Java or browser dependency is vulnerability-free. Java components were updated as a supported Spring Boot dependency set and tested; a separate authenticated/advisory-complete Java CVE assessment was not performed.
+The executable JAR includes Java runtime dependencies. The ZIP adds launchers, a neutral configuration example and local notices. Private configuration and credentials must remain outside the package and repository. [Verification](verification.md).
 
-CI runs the Java build, browser tests, formatting and asset consistency checks. Dependabot covers Maven, npm and GitHub Actions; vendored assets still need explicit synchronization after a package update.
+## Quellen / Sources
 
-## Primary references
+- [Font Awesome Free licence](https://fontawesome.com/license/free)
+- [Roboto Classic original OFL](https://github.com/googlefonts/roboto-classic/blob/main/OFL.txt)
+- [H2 licence](https://h2database.com/html/license.html)
+- [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
-- [Spring Boot 3.5.16 and end of OSS support](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/)
-- [Spring Boot supported versions](https://github.com/spring-projects/spring-boot/wiki/Supported-Versions)
-- [Spring Boot 4 migration guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)
-- [Spring Boot system requirements](https://docs.spring.io/spring-boot/system-requirements.html)
-- [Chart.js 4.6.1 release](https://github.com/chartjs/Chart.js/releases/tag/v4.6.1)
-- [Bootstrap 5.3.8](https://blog.getbootstrap.com/2025/08/25/bootstrap-5-3-8/)
-- [Corretto downloads and official checksums](https://docs.aws.amazon.com/corretto/latest/corretto-21-ug/downloads-list.html)
-- [Corretto 21 changelog](https://github.com/corretto/corretto-21/blob/develop/CHANGELOG.md)
-- [Playwright accessibility testing](https://playwright.dev/docs/accessibility-testing)
+Maßgeblich sind die Originaltexte und die konkret ausgelieferten Artefakte. / The original notices and the actual distributed artifacts govern.

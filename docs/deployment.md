@@ -53,7 +53,7 @@ Set `JAVA_HOME` to the intended Java installation if needed. The script resolves
 
 ## Konfiguration und Betrieb / Configuration and operation
 
-- Die Vorlage bindet die UI an **localhost**. Für direkten LAN-Zugriff `SERVER_ADDRESS` bewusst anpassen, beispielsweise auf `0.0.0.0`, oder einen passend konfigurierten Reverse Proxy verwenden. Die Anwendung besitzt keine eigene Benutzeranmeldung. / The example binds to **localhost**. Deliberately configure a LAN binding or reverse proxy if needed; the application has no built-in user login.
+- Die Vorlage bindet die UI an **localhost**. Für direkten LAN-Zugriff `SERVER_ADDRESS` bewusst anpassen, auf den gewünschten privaten Hostnamen, oder einen passend konfigurierten Reverse Proxy verwenden. Die Anwendung besitzt keine eigene Benutzeranmeldung. / The example binds to **localhost**. Deliberately configure a LAN binding or reverse proxy if needed; the application has no built-in user login.
 - Ohne Batterie-URL und Token zeigt die Anwendung „Speicher nicht erreichbar“ und steuert keine Anlage. / Without battery URL and token, the application remains unconfigured and does not control hardware.
 - Die externe Konfiguration liegt unter `config/`; sämtliche übrigen Standardwerte befinden sich im JAR. Kommandozeilenargumente überschreiben die Konfiguration. / External settings are loaded from `config/`; remaining defaults stay inside the JAR. Command-line arguments take precedence.
 - Die Vorlage verwendet eine **dateibasierte H2-Datenbank** unter `data/`, aktiviert Schema-Updates und deaktiviert die H2-Webkonsole. Vor dem Einspielen vorhandener Datenbanken die Kompatibilität mit der neuen H2-/Hibernate-Version prüfen. / The example uses a **file-backed H2 database** in `data/`, enables schema updates and disables the H2 web console. Verify existing database compatibility before migration.
@@ -105,7 +105,7 @@ Building requires Maven ≥ 3.9 and a JDK ≥ 21. `-Ui` additionally requires No
 Das Skript führt zuerst einen sauberen Build mit Java-Tests aus, prüft den JAR-Inhalt und erstellt das ZIP samt Prüfsumme unter `dist/`. Es kopiert ausschließlich explizit ausgewählte Dateien; lokale Tokens, `.env`, Datenbanken, Logs, JDKs, Node-Module und Demo-Endpunkte werden nicht ausgeliefert. Ein vorhandenes ZIP derselben Version wird erst nach erfolgreicher Erstellung des neuen Pakets ersetzt. Es findet kein Upload oder Zielsystem-Deployment statt.
 
 The script builds and tests first, validates the executable JAR and writes the ZIP and checksum to `dist/`. Its explicit file list excludes local credentials, databases, logs, toolchains, Node modules and demo endpoints. An existing archive is replaced only after the new package has passed its selected checks. It does not upload or install anything on a target system.
-## Ladeplanung mit vorhandener Konfiguration
+## Ladeplanung mit vorhandener Konfiguration / Existing configuration
 
 Eine bestehende `application.properties` kann weiterverwendet werden. Alle folgenden Einstellungen sind optional.
 
@@ -121,3 +121,26 @@ Die Vorschau erscheint bei der Neuplanung im Log. Die konfigurierten Saisonziele
 Vor der Aktivierung von `ACTIVE` die Logmeldungen im Beobachtungsmodus prüfen. Das Limit gilt für den AC-Eingang des Batterie-Wechselrichters und kann auch AC-gekoppelte PV betreffen. Zeus erneuert es bei gemessenem PV-Überschuss nicht. Jedes gesetzte Limit läuft nach spätestens 30 Sekunden auf dem Gerät aus. Bereits gesetzte fremde Site-Limits verhindern einen neuen Eingriff. Die Sonnen-API bietet dafür getrennte Lese- und Schreibaufrufe. Bei weiteren schreibenden Steuerungen den Beobachtungsmodus verwenden.
 
 Der GUI-Zustand des Nacht-Leerlaufs und eine ausstehende Rückgabe werden in `data/night-idle.state` gespeichert. Das Verzeichnis muss für den Dienst beschreibbar und über Neustarts und Updates hinweg erhalten bleiben. Der Pfad kann mit `BATTERY_NIGHT_STATE_PATH` angepasst werden. / The night idle selection and pending handback are stored in `data/night-idle.state`; keep this directory writable and persistent across restarts and upgrades. Override the path with `BATTERY_NIGHT_STATE_PATH`.
+
+
+## Updates, Nachtruhe und Cache / Updates, quiet hours and cache
+
+Nach einem Update das neue JAR starten und die Seite neu laden. CSS, JavaScript und Bilder haben inhaltsabhängige Versions-URLs und Cache-Revalidierung. Damit laden neue Templates die passenden Dateien. Die fünf Themes, Preisbasis und Ansichtsauswahl bleiben lokal im Browser gespeichert.
+
+After an update, restart with the new JAR and reload the page. Content-versioned URLs and cache revalidation keep CSS, JavaScript and images in sync with templates. Browser theme, price basis and view preferences remain local.
+
+Die Aktivierung der Nachtruhe und ausstehende Rückgaben werden in `data/night-idle.state` gespeichert. Geänderte GUI-Stunden gelten bis zum Neustart; dauerhafte Zeiten stehen in `night.start` und `night.end`. Die Nachtruhe verhindert Entladung, lässt PV- und Netzladung zu und wird nach einer Ladung innerhalb des Fensters wieder aufgenommen. Eine explizite Benutzerpause blockiert geplantes Laden.
+
+The enabled quiet-hours state and pending handbacks persist in `data/night-idle.state`. GUI hour changes last until restart; persistent hours are `night.start` and `night.end`. Protection prevents discharge, permits solar/grid charging and resumes after charging inside the window. An explicit user pause blocks scheduled charging.
+
+## Existing planning configuration · English
+
+Existing private configuration remains usable. `scheduling.grid-guard.mode` defaults to `ACTIVE`; `OBSERVE` only logs and `OFF` disables the guard. Observe the installation before enabling interventions alongside other controllers. Existing third-party site limits are respected. Temporary AC limits expire on the device; they may also affect AC-coupled solar and are not renewed during measured solar surplus.
+
+`battery.time-zone` controls interpretation of battery timestamps. Positive `scheduling.preview.pv-kwp` and `scheduling.preview.household-watts` enable a grid-target preview, not automatic changes to seasonal targets. Weather failure falls back to a suitable cached forecast for up to three hours, then ordinary price/demand planning.
+
+## Private Konfiguration / Private configuration
+
+Echte Tokens, Konten, Passwörter, Geräteadressen und Standortkoordinaten ausschließlich privat setzen. Vorlagen verwenden Umgebungsvariablen oder neutrale Platzhalter. Logs, Datenbanken, lokale Prüfberichte und `.env`-Dateien nicht veröffentlichen. Die Standardvorlage bindet an `localhost`; ein anderer Hostname muss bewusst privat konfiguriert werden.
+
+Supply real tokens, accounts, passwords, device addresses and coordinates only in private configuration. Templates use environment variables or neutral placeholders. Do not publish logs, databases, local audit reports or `.env` files. The example binds to `localhost`; deliberately configure a different hostname privately if needed.
