@@ -345,11 +345,11 @@ test("unchanged status does not repeatedly announce the quiet-hours summary", as
   );
 });
 
-test("TT mark loads locally and stays small on phones and larger screens", async ({
+test("original wordmark and monitor load locally and fit phones and larger screens", async ({
   page,
 }) => {
   await page.goto("/charging-status?lang=de");
-  const mark = page.locator(".brand-mark");
+  const mark = page.locator(".brand-wordmark");
   await expect(mark).toBeVisible();
   expect(
     await mark.evaluate((img) => img.complete && img.naturalWidth > 0),
@@ -357,8 +357,18 @@ test("TT mark loads locally and stays small on phones and larger screens", async
   for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const box = await mark.boundingBox();
-    expect(box.width).toBeLessThanOrEqual(44);
-    expect(box.height).toBeLessThanOrEqual(44);
+    expect(box.width).toBe(width <= 650 ? 130 : 170);
+    expect(box.height).toBe(width <= 650 ? 46 : 60);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    if (width > 650) {
+      const monitor = page.locator(".rail-logo img");
+      await expect(monitor).toBeVisible();
+      expect(
+        await monitor.evaluate((img) => img.complete && img.naturalWidth > 0),
+      ).toBe(true);
+    }
   }
 });
 

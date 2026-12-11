@@ -224,6 +224,10 @@ b {
   padding: 28px 0;
   z-index: 20;
 }
+.rail-logo img {
+  display: block;
+  object-fit: contain;
+}
 .rail-logo {
   height: 45px;
   width: 45px;
@@ -287,25 +291,12 @@ b {
   gap: 20px;
   color: var(--text);
 }
-.brand-word {
-  font-size: 35px;
-  font-weight: 750;
-  letter-spacing: -2px;
-  line-height: 1;
-}
-.brand-dot {
-  color: var(--primary);
-}
-.brand-divider {
-  height: 23px;
-  width: 1px;
-  background: var(--border);
-}
-.brand-product {
-  font-size: 10px;
-  letter-spacing: 2.1px;
-  font-weight: 650;
-  color: var(--muted);
+.brand-wordmark {
+  display: block;
+  width: 170px;
+  height: 60px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 0.6px #087d74);
 }
 .topbar-actions {
   display: flex;
@@ -1932,6 +1923,14 @@ h1 {
 .license-document h1 {
   margin-bottom: 25px;
 }
+.license-logo {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto 24px;
+  filter: drop-shadow(0 0 0.6px #087d74);
+}
 .license-document h2 {
   font-size: 22px;
   margin: 28px 0 12px;
@@ -2110,16 +2109,9 @@ h1 {
   .topbar-brand {
     gap: 9px;
   }
-  .brand-mark {
-    width: 34px;
-    height: 34px;
-  }
-  .brand-word {
-    font-size: 31px;
-  }
-  .brand-product,
-  .brand-divider {
-    display: none;
+  .brand-wordmark {
+    width: 130px;
+    height: 46px;
   }
   .topbar-actions {
     gap: 7px;
