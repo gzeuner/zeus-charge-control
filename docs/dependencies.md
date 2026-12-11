@@ -11,14 +11,14 @@ These versions describe the checked project contents, based on the Maven artifac
 | Komponente / Component        | Version                 | Lizenz / Licence                                   |
 | ----------------------------- | ----------------------- | -------------------------------------------------- |
 | Zeus Charge Control           | 4.0.0                   | Apache-2.0                                         |
-| Spring Boot / Spring Data JPA | 4.1.2                   | Apache-2.0                                         |
-| Spring Framework              | 7.0.10                  | Apache-2.0                                         |
-| Jackson core/databind         | 3.1.7                   | Apache-2.0                                         |
+| Spring Boot / Spring Data JPA | 4.2.0                   | Apache-2.0                                         |
+| Spring Framework              | 7.1.0                   | Apache-2.0                                         |
+| Jackson core/databind         | 3.1.8                   | Apache-2.0                                         |
 | Apache Tomcat                 | 11.0.27                 | Apache-2.0                                         |
 | Apache HttpClient             | 5.6.5                   | Apache-2.0                                         |
-| Hibernate ORM                 | 7.4.13.Final            | Apache-2.0, according to the resolved artifact POM |
-| H2                            | 2.4.240                 | MPL-2.0 / EPL-1.0                                  |
-| Thymeleaf                     | 3.1.5.RELEASE           | Apache-2.0                                         |
+| Hibernate ORM                 | 7.4.15.Final            | Apache-2.0, according to the resolved artifact POM |
+| H2                            | 2.5.252                 | MPL-2.0 / EPL-1.0                                  |
+| Thymeleaf                     | 3.1.7.RELEASE           | Apache-2.0                                         |
 | Spring Retry                  | 2.0.13                  | Apache-2.0                                         |
 | Bootstrap CSS / JS            | 5.3.9                   | MIT                                                |
 | Font Awesome Free             | 7.3.1                   | CSS: MIT; font: SIL OFL 1.1                        |

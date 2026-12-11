@@ -9,7 +9,7 @@ Zeus now uses Manual (1) for charging/pausing and Automatic self-consumption (2)
 **Night protection and parallel charging:** Quiet hours prevent discharge while permitting solar, planned and manual charging; protection resumes until `night.end`. Wallbox POWER and battery charging have independent configured limits, with an optional aggregate cap. Weather deferral considers cloud cover, radiation, reserve and remaining charge time. [Details](./docs/battery-control.en.md).
 
 ![Java](https://img.shields.io/badge/Java-21-blue)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-brightgreen)
 ![Version](https://img.shields.io/badge/Version-4.0.0-teal)
 ![Maven](https://img.shields.io/badge/Maven-Build-orange)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue)
