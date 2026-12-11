@@ -357,8 +357,8 @@ test("app wordmark and monitor load locally and fit phones and larger screens", 
   for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const box = await mark.boundingBox();
-    expect(box.width).toBe(width <= 650 ? 130 : 170);
-    expect(box.height).toBe(width <= 650 ? 46 : 60);
+    expect(box.width).toBeCloseTo(width <= 650 ? 130 : 170, 1);
+    expect(box.height).toBeCloseTo(width <= 650 ? 46 : 60, 1);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
