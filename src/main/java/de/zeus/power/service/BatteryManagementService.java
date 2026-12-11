@@ -34,7 +34,7 @@ import static de.zeus.power.util.NightConfig.getNightStartHour;
 @Service
 public class BatteryManagementService {
     // === Owner/Hold mechanism to prevent unintended hand-back to EM ===
-    private enum ControlOwner { EM, SCHEDULE, MANUAL }
+    private enum ControlOwner { EM, SCHEDULE, MANUAL, NIGHT }
 
     @Value("${battery.manual.hold.ms:900000}") // 15 min
     private long manualHoldMs;
@@ -122,7 +122,7 @@ public class BatteryManagementService {
     private volatile boolean nightChargingIdle;
 
     // State
-    private boolean manualIdleActive = false;
+    private volatile boolean manualIdleActive = false;
     private BatteryStatusResponse cachedBatteryStatus;
     private java.time.Instant cacheTimestamp;
     private volatile boolean forcedChargingActive = false;
@@ -159,6 +159,15 @@ public class BatteryManagementService {
 
     public boolean isNightHandbackPending() { return nightHandbackPending; }
     private int lastSetpointW;
+    private Integer acknowledgedSetpointW;
+    private boolean automaticHandbackPending;
+    private boolean automaticConfirmed;
+    private boolean startupReconciliationRequired = true;
+    private volatile long controlGeneration;
+
+    public long getControlGeneration() { return controlGeneration; }
+    public boolean isOperatingModeControlEnabled() { return commandService.isOperatingModeEnabled(); }
+    public synchronized boolean isAutomaticHandbackPending() { return automaticHandbackPending; }
     private final Queue<Map.Entry<Long, Integer>> rsocHistory = new ConcurrentLinkedQueue<>();
     private final Queue<BatteryStatusSample> batteryStatusHistory = new ConcurrentLinkedQueue<>();
 
@@ -187,31 +196,77 @@ public class BatteryManagementService {
     public synchronized boolean setChargeWatts(int watts) {
         if (nightHandbackPending && !retryNightHandback()) return false;
         if (isBatteryNotConfigured() || watts < 0) return false;
+        if (!prepareManualControl()) return false;
         int clamped = Math.min(Math.max(0, watts), getInverterMaxWatt());
+        if (commandService.isOperatingModeEnabled() && Objects.equals(acknowledgedSetpointW, clamped)) return true;
         var resp = commandService.setChargePoint(clamped);
-        if (resp.success()) {
+        if (resp != null && resp.success()) {
             this.lastSetpointW = clamped;
+            this.acknowledgedSetpointW = clamped;
+            this.startupReconciliationRequired = false;
             this.isReducedChargingActive = false;
             return true;
         }
+        recoverAfterFailedSetpoint();
         return false;
     }
 
     public synchronized boolean setDischargeWatts(int watts) {
         if (nightHandbackPending && !retryNightHandback()) return false;
         if (isBatteryNotConfigured() || watts < 0) return false;
+        if (!prepareManualControl()) return false;
         int clamped = Math.min(Math.max(0, watts), getInverterMaxWatt());
+        if (commandService.isOperatingModeEnabled() && Objects.equals(acknowledgedSetpointW, -clamped)) return true;
         var resp = commandService.setDischargePoint(clamped);
-        if (resp.success()) {
+        if (resp != null && resp.success()) {
             this.lastSetpointW = -clamped;
+            this.acknowledgedSetpointW = -clamped;
+            this.startupReconciliationRequired = false;
             this.isReducedChargingActive = false;
             return true;
         }
+        recoverAfterFailedSetpoint();
         return false;
     }
 
+    /** Compatibility entry point: persistent 0 W in Manual, tiny refresh only in legacy operation. */
     public boolean pauseWithTinySetpoint() {
-        return setChargeWatts(Math.max(1, nightPauseWatts));
+        return setChargeWatts(commandService.isOperatingModeEnabled() ? 0 : Math.max(1, nightPauseWatts));
+    }
+
+    private boolean prepareManualControl() {
+        if (automaticHandbackPending && !resetToAutomaticMode(true)) return false;
+        automaticConfirmed = false;
+        ApiResponse<?> response = activateManualOperatingMode();
+        if (response.success()) return true;
+        recoverAfterFailedSetpoint();
+        return false;
+    }
+
+    private void recoverAfterFailedSetpoint() {
+        acknowledgedSetpointW = null;
+        if (!commandService.isOperatingModeEnabled()) return;
+        // A failed attempt to start charging must preserve a preceding explicit pause if possible.
+        if (manualIdleActive) {
+            var zero = commandService.setChargePoint(0);
+            var status = commandService.getStatus();
+            if (zero != null && zero.success() && status != null && status.success() && status.data() != null
+                    && "1".equals(status.data().getOperatingMode())) {
+                acknowledgedSetpointW = 0;
+                lastSetpointW = 0;
+                startupReconciliationRequired = false;
+                return;
+            }
+        }
+        resetToAutomaticMode(true);
+    }
+
+    /** Reconcile persistent device mode after a restart and retry failed handbacks. */
+    public synchronized boolean reconcileControl() {
+        if (isBatteryNotConfigured()) return false;
+        if (commandService.isOperatingModeEnabled() && (startupReconciliationRequired || automaticHandbackPending)
+                && !resetToAutomaticMode(true)) return false;
+        return retryNightHandback();
     }
 
     /** Begin a manual idle hold so user action has priority for a while. */
@@ -294,12 +349,6 @@ public class BatteryManagementService {
             return false;
         }
 
-        ApiResponse<?> modeResponse = activateManualOperatingMode();
-        if (!modeResponse.success()) {
-            LogFilter.logError(BatteryManagementService.class, "Manual mode activation failed: {}", modeResponse.message());
-            return false;
-        }
-
         int targetWatts = forceCharging ? getDefaultChargingPointWatts()
                 : computeGridOptimizedChargeTarget();
         if (!setChargeWatts(targetWatts)) {
@@ -308,6 +357,7 @@ public class BatteryManagementService {
         }
 
         setManualIdleActive(false);
+        nightIdleActive = false;
         this.forcedChargingActive = forceCharging;
         // Acquire owner for hold (blocks /reset-automatic unless force=true)
         acquireOwner(forceCharging ? ControlOwner.MANUAL : ControlOwner.SCHEDULE,
@@ -318,31 +368,64 @@ public class BatteryManagementService {
         return true;
     }
 
-    /** Give back to EMS by neutralizing setpoint (0 W). */
-    public boolean resetToAutomaticMode() {
+    /** Clear the external command before switching back to Automatic (2). */
+    public synchronized boolean resetToAutomaticMode() {
         if (isBatteryNotConfigured()) return false;
+        if (commandService.isOperatingModeEnabled() && automaticConfirmed) {
+            var status = commandService.getStatus();
+            if (status != null && status.success() && status.data() != null && "2".equals(status.data().getOperatingMode())) {
+                automaticHandbackPending = false;
+                return true;
+            }
+        }
+        automaticConfirmed = false;
+        if (commandService.isOperatingModeEnabled()) automaticHandbackPending = true;
         invalidateBatteryCache();
         ApiResponse<?> resp = commandService.setNeutralSetPoint();
-        if (!resp.success()) {
-            LogFilter.logInfo(BatteryManagementService.class, "Failed to return control to EM (0W): {}", resp.message());
+        if (resp == null || !resp.success()) {
+            LogFilter.logWarn(BatteryManagementService.class, "Failed to return control to EM (0W).");
             return false;
         }
+        acknowledgedSetpointW = null;
+        lastSetpointW = 0;
+        if (commandService.isOperatingModeEnabled() && !switchOperatingMode("2").success()) return false;
         resetForcedCharging();
+        manualIdleActive = false;
+        nightIdleActive = false;
         isReducedChargingActive = false;
         lastSetpointW = 0;
+        automaticHandbackPending = false;
+        automaticConfirmed = true;
+        startupReconciliationRequired = false;
+        controlGeneration++;
         releaseOwnerToEm("resetToAutomaticMode");
         LogFilter.logInfo(BatteryManagementService.class, "Returned control to EMS (setpoint=0W).");
         return true;
     }
 
     /** Wrapper with owner protection (force=true overrides active hold) */
-    public boolean resetToAutomaticMode(boolean force) {
+    public synchronized boolean resetToAutomaticMode(boolean force) {
         if (!force && isOwnerProtected()) {
             LogFilter.logInfo(BatteryManagementService.class,
                     "Skip return to EM due to owner protection ({}). Use force=true to override.", getOwnerInfo());
             return false;
         }
         return resetToAutomaticMode();
+    }
+
+    /** Normal cycle completion respects the independent night discharge protection. */
+    public synchronized boolean returnToConfiguredControl(boolean force) {
+        if (!force && isOwnerProtected()) return false;
+        if (nightChargingIdle && ChargingUtils.isNight(System.currentTimeMillis())) {
+            if (!setChargeWatts(computeNightChargeTarget())) return false;
+            forcedChargingActive = false;
+            manualIdleActive = false;
+            nightIdleActive = true;
+            controlGeneration++;
+            acquireOwnerUntil(ControlOwner.NIGHT, getNightEndMillis(System.currentTimeMillis()));
+            return true;
+        }
+        return resetToAutomaticMode(force);
     }
 
     // ------------ status & cache
@@ -366,24 +449,49 @@ public class BatteryManagementService {
         return DEFAULT_RSOC;
     }
 
-    /** Manual mode activation is a no-op; we control via setpoints only. */
-    public ApiResponse<?> activateManualOperatingMode() {
-        invalidateBatteryCache();
+    /** Mode 1 keeps a setpoint until it changes, without a remote command timer. */
+    public synchronized ApiResponse<?> activateManualOperatingMode() {
+        if (commandService.isOperatingModeEnabled()) return switchOperatingMode("1");
         return new ApiResponse<>(true, org.springframework.http.HttpStatus.OK,
                 "Manual mode switch skipped (setpoint control active).", null);
     }
 
-    /** "Automatic mode" means handing back to EMS by setting 0 W. */
-    public ApiResponse<?> activateAutomaticOperatingMode() {
+    public synchronized ApiResponse<?> activateAutomaticOperatingMode() {
+        boolean ok = resetToAutomaticMode(true);
+        return new ApiResponse<>(ok, ok ? org.springframework.http.HttpStatus.OK : org.springframework.http.HttpStatus.BAD_GATEWAY,
+                ok ? "Returned control to Energy Manager" : "Automatic handback pending", null);
+    }
+
+    private ApiResponse<?> switchOperatingMode(String desired) {
+        ApiResponse<BatteryStatusResponse> before = commandService.getStatus();
+        if (before == null || !before.success() || before.data() == null)
+            return modeFailure("Cannot read operating mode");
+        if (desired.equals(before.data().getOperatingMode())) return before;
+
+        // Never let an old, possibly nonzero command become permanent when entering Manual.
+        acknowledgedSetpointW = null;
+        if ("1".equals(desired)) {
+            ApiResponse<?> neutral = commandService.setNeutralSetPoint();
+            if (neutral == null || !neutral.success()) return modeFailure("Cannot clear previous setpoint");
+        }
+        ApiResponse<?> write = commandService.setConfiguration("EM_OperatingMode", desired);
         invalidateBatteryCache();
-        ApiResponse<?> resp = commandService.setNeutralSetPoint();
-        if (!resp.success()) return resp;
-        resetForcedCharging();
-        isReducedChargingActive = false;
-        lastSetpointW = 0;
-        releaseOwnerToEm("activateAutomaticOperatingMode");
-        return new ApiResponse<>(true, org.springframework.http.HttpStatus.OK,
-                "Returned control to Energy Manager (setpoint=0W).", null);
+        if (write == null || !write.success()) return write != null ? write : modeFailure("Operating mode write failed");
+        ApiResponse<BatteryStatusResponse> after = commandService.getStatus();
+        if (after == null || !after.success() || after.data() == null || !desired.equals(after.data().getOperatingMode()))
+            return modeFailure("Operating mode was not confirmed by the battery; retry required");
+        LogFilter.logInfo(getClass(), "Battery operating mode confirmed: {}", desired);
+        return after;
+    }
+
+    private ApiResponse<?> modeFailure(String message) {
+        LogFilter.logWarn(getClass(), "{}", message);
+        return new ApiResponse<>(false, org.springframework.http.HttpStatus.BAD_GATEWAY, message, null);
+    }
+
+    @jakarta.annotation.PreDestroy
+    void handBackOnShutdown() {
+        if (commandService.isOperatingModeEnabled() && !isBatteryNotConfigured()) resetToAutomaticMode(true);
     }
 
     public BatteryStatusResponse getCurrentBatteryStatus() {
@@ -447,14 +555,14 @@ public class BatteryManagementService {
     }
 
     public synchronized boolean activateNightIdleHold() {
-        if (!nightChargingIdle || nightHandbackPending || manualIdleActive || forcedChargingActive || isScheduleOwnerActive()) return false;
+        if (!nightChargingIdle || nightHandbackPending || manualIdleActive || forcedChargingActive || isScheduleOwnerActive()
+                || !ChargingUtils.isNight(System.currentTimeMillis())) return false;
         nightIdleActive = true;
         return startNightIdleHold();
     }
 
     public synchronized boolean disableNightIdleAndHandBack() {
-        boolean otherOwner = manualIdleActive || ((forcedChargingActive || isScheduleOwnerActive())
-                && (!nightIdleActive || lastSetpointW > Math.max(1, nightPauseWatts)));
+        boolean otherOwner = manualIdleActive || forcedChargingActive || isScheduleOwnerActive();
         persistNightState(otherOwner ? "DISABLED" : "PENDING");
         nightChargingIdle = false;
         nightIdleActive = false;
@@ -464,8 +572,7 @@ public class BatteryManagementService {
 
     public synchronized boolean endNightIdleAndHandBack() {
         if (!nightIdleActive) return true;
-        boolean otherOwner = manualIdleActive || ((forcedChargingActive || isScheduleOwnerActive())
-                && lastSetpointW > Math.max(1, nightPauseWatts));
+        boolean otherOwner = manualIdleActive || forcedChargingActive || isScheduleOwnerActive();
         if (otherOwner) { nightIdleActive = false; return true; }
         persistNightState(nightChargingIdle ? "ENABLED_PENDING" : "PENDING");
         nightIdleActive = false;
@@ -482,11 +589,19 @@ public class BatteryManagementService {
     public synchronized boolean startNightIdleHold() {
         if (!nightChargingIdle || !nightIdleActive || nightHandbackPending || manualIdleActive
                 || forcedChargingActive || isScheduleOwnerActive() || !ChargingUtils.isNight(System.currentTimeMillis())) return false;
-        boolean okTiny = pauseWithTinySetpoint();
-        if (!okTiny) return false;
+        if (!setChargeWatts(computeNightChargeTarget())) return false;
         long nightEnd = getNightEndMillis(System.currentTimeMillis());
-        acquireOwnerUntil(ControlOwner.MANUAL, nightEnd);
+        acquireOwnerUntil(ControlOwner.NIGHT, nightEnd);
         return true;
+    }
+
+    /** Block discharge without suppressing available PV charging or importing deliberately. */
+    private int computeNightChargeTarget() {
+        var status = getCurrentBatteryStatus();
+        int surplus = status == null ? 0 : (int) Math.min(Integer.MAX_VALUE,
+                Math.max(0L, (long) status.getProductionW() - Math.max(0, status.getConsumptionW())));
+        return Math.min(getInverterMaxWatt(), commandService.isOperatingModeEnabled()
+                ? surplus : Math.max(Math.max(1, nightPauseWatts), surplus));
     }
 
     private boolean isCacheValid() {
@@ -540,17 +655,18 @@ public class BatteryManagementService {
     /** Planned-window hold tick. Returns true to keep holding; false to end hold. */
     public boolean scheduleHoldTick() { return applyHoldTick(true); }
 
+    public synchronized boolean scheduleHoldTick(long expectedGeneration) {
+        return expectedGeneration == controlGeneration && !manualIdleActive && applyHoldTick(true);
+    }
+
     private synchronized boolean applyHoldTick(boolean scheduledWindow) {
         if (isBatteryNotConfigured()) return false;
+        if (automaticHandbackPending) { resetToAutomaticMode(true); return false; }
+        // A planned callback must not reassert control after an explicit user handback.
+        if (!scheduledWindow && !forcedChargingActive) return false;
 
         long now = System.currentTimeMillis();
         int rsoc = getRelativeStateOfCharge();
-
-        // If a scheduled window starts at night, temporarily disable night-idle so charging can proceed
-        if (scheduledWindow && nightIdleActive && ChargingUtils.isNight(now) && nightChargingIdle) {
-            nightIdleActive = false;
-            LogFilter.logInfo(BatteryManagementService.class, "Scheduled window started @night -> night idle disabled for charging.");
-        }
 
         // Manual idle hold: prioritize by setting ~1W and extending the lease
         if (manualIdleActive) {
@@ -563,32 +679,15 @@ public class BatteryManagementService {
             acquireOwner(ControlOwner.MANUAL, manualIdleHoldMs > 0 ? manualIdleHoldMs : manualHoldMs);
             LogFilter.logDebug(BatteryManagementService.class,
                     "Manual Idle Hold active -> keep {}W, lease extended to {}.",
-                    Math.max(1, nightPauseWatts), Instant.ofEpochMilli(ownerValidUntil.get()));
+                    lastSetpointW, Instant.ofEpochMilli(ownerValidUntil.get()));
             return true;
         }
 
         // RSOC cap
         int targetRsoc = currentTargetStateOfCharge();
         if (rsoc >= targetRsoc) {
-            boolean night = ChargingUtils.isNight(now); // static util call
-            if (night && this.nightChargingIdle) {
-                // Night-idle exception: hold ~1W until night end (keep control)
-                nightIdleActive = true;
-                pauseWithTinySetpoint();
-                long nightEnd = getNightEndMillis(now);
-                acquireOwnerUntil(scheduledWindow ? ControlOwner.SCHEDULE : ControlOwner.MANUAL, nightEnd);
-                LogFilter.logInfo(BatteryManagementService.class,
-                        "RSOC {}% >= target {}% @night -> hold {}W until {}.",
-                        rsoc, targetRsoc, Math.max(1, nightPauseWatts), Instant.ofEpochMilli(nightEnd));
-                return true; // keep holding until night end
-            } else {
-                // Default case: hand back to EM immediately, do not keep control
-                boolean ok = resetToAutomaticMode(true);
-                LogFilter.log(BatteryManagementService.class,
-                        ok ? LogFilter.LOG_LEVEL_INFO : LogFilter.LOG_LEVEL_WARN,
-                        "RSOC {}% >= target {}% -> hand back to EM (0W).", rsoc, targetRsoc);
-                return false; // end hold
-            }
+            returnToConfiguredControl(true);
+            return false;
         }
 
         // Only keep owner/hold below target RSOC when we actually need to charge (targetW > 0)
@@ -603,6 +702,7 @@ public class BatteryManagementService {
 
         boolean ok = setChargeWatts(targetW);
         if (!ok) return false;
+        nightIdleActive = false;
 
         // Only hold ownership while we are charging
         acquireOwner(scheduledWindow ? ControlOwner.SCHEDULE : ControlOwner.MANUAL,

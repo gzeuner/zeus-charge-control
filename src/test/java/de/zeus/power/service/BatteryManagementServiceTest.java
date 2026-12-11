@@ -220,6 +220,92 @@ class BatteryManagementServiceTest {
         assertEquals(4600, target, "Fallback should use grid import limit when status unavailable");
     }
 
+    @Test void nightProtectionAllowsPvAndManualChargingThenRestoresItAtTarget() {
+        withCurrentNight(() -> {
+            var status = enableModeControl();
+            status.setProductionW(4000); status.setConsumptionW(1000);
+            assertTrue(service.activateNightIdleHold());
+            assertEquals(3000, service.getLastSetpointW());
+            assertTrue(service.initCharging(true));
+            assertEquals(4600, service.getLastSetpointW());
+            assertFalse(service.isNightIdleActive());
+            status.setRsoc(90);
+            assertFalse(service.manualHoldTick());
+            assertFalse(service.isForcedChargingActive());
+            assertTrue(service.isNightIdleActive());
+            assertEquals(3000, service.getLastSetpointW());
+            assertFalse(service.isScheduleOwnerActive());
+        });
+    }
+
+    @Test void plannedCycleReleasesItsHoldAtTargetAndNextCycleCanOverrideNightAgain() {
+        withCurrentNight(() -> {
+            var status = enableModeControl();
+            assertTrue(service.activateNightIdleHold());
+            assertTrue(service.scheduleHoldTick());
+            status.setRsoc(90);
+            assertFalse(service.scheduleHoldTick());
+            assertTrue(service.isNightIdleActive());
+            assertFalse(service.isScheduleOwnerActive());
+            status.setRsoc(50);
+            assertTrue(service.scheduleHoldTick());
+            assertFalse(service.isNightIdleActive());
+            assertEquals(4600, service.getLastSetpointW());
+            assertTrue(service.endNightIdleAndHandBack());
+            assertEquals(4600, service.getLastSetpointW(), "Night-end task must not stop an active charge");
+        });
+    }
+
+    @Test void disablingNightProtectionDuringPvChargingReleasesOnlyTheNightOwner() {
+        withCurrentNight(() -> {
+            var status = enableModeControl();
+            status.setProductionW(4000); status.setConsumptionW(1000);
+            assertTrue(service.activateNightIdleHold());
+            assertTrue(service.disableNightIdleAndHandBack());
+            assertFalse(service.isNightIdleActive());
+            assertEquals("2", status.getOperatingMode());
+            assertFalse(service.isNightHandbackPending());
+        });
+    }
+
+    @Test void nightProtectionUsesConfiguredEndAndHasNoEarlyMorningCutoff() {
+        int start = de.zeus.power.util.NightConfig.getNightStartHour();
+        int end = de.zeus.power.util.NightConfig.getNightEndHour();
+        try {
+            de.zeus.power.util.NightConfig.updateNightHours(22, 9);
+            var zone = java.time.ZoneId.systemDefault();
+            var date = java.time.LocalDate.of(2026, 12, 5);
+            long configuredEnd = date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli();
+            for (var time : java.util.List.of(java.time.LocalTime.of(5, 45), java.time.LocalTime.of(6, 30), java.time.LocalTime.of(8, 59))) {
+                long timestamp = date.atTime(time).atZone(zone).toInstant().toEpochMilli();
+                assertTrue(de.zeus.power.util.ChargingUtils.isNight(timestamp));
+                assertEquals(configuredEnd, service.getNightEndMillis(timestamp));
+            }
+            assertFalse(de.zeus.power.util.ChargingUtils.isNight(configuredEnd));
+        } finally { de.zeus.power.util.NightConfig.updateNightHours(start, end); }
+    }
+
+    private BatteryStatusResponse enableModeControl() {
+        var status = service.getCurrentBatteryStatus();
+        status.setOperatingMode("1");
+        when(commandService.isOperatingModeEnabled()).thenReturn(true);
+        when(commandService.setConfiguration(eq("EM_OperatingMode"), anyString())).thenAnswer(call -> {
+            status.setOperatingMode(call.getArgument(1));
+            return new ApiResponse<>(true, HttpStatus.OK, "ok", null);
+        });
+        return status;
+    }
+
+    private void withCurrentNight(Runnable action) {
+        int start = de.zeus.power.util.NightConfig.getNightStartHour();
+        int end = de.zeus.power.util.NightConfig.getNightEndHour();
+        try {
+            int hour = java.time.LocalDateTime.now().getHour();
+            de.zeus.power.util.NightConfig.updateNightHours(hour, (hour + 1) % 24);
+            action.run();
+        } finally { de.zeus.power.util.NightConfig.updateNightHours(start, end); }
+    }
+
     private void setField(String name, Object value) {
         try {
             var field = BatteryManagementService.class.getDeclaredField(name);

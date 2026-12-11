@@ -1,13 +1,77 @@
 package de.zeus.power.wallbox;
 
+import de.zeus.power.util.NightConfig;
+import de.zeus.power.model.BatteryStatusResponse;
+import de.zeus.power.service.BatteryCommandService;
+import de.zeus.power.model.ApiResponse;
+import de.zeus.power.service.BatteryManagementService;
+import de.zeus.power.repository.ChargingScheduleRepository;
+import de.zeus.power.service.SeasonalTargetStateOfChargeService;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
 
 import static de.zeus.power.wallbox.WallboxSettings.Mode.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.*;
 
 class ChargePolicyTest {
+
+    @Test void batteryAndEvCanChargeAtTheirFullIndependentLimitsWithNightProtectionOnOrOff() {
+        int start = NightConfig.getNightStartHour();
+        int end = NightConfig.getNightEndHour();
+        try {
+            int hour = java.time.LocalDateTime.now().getHour();
+            NightConfig.updateNightHours(hour, (hour + 1) % 24);
+            for (boolean quiet : new boolean[]{true, false}) {
+                for (boolean manual : new boolean[]{true, false}) {
+                    var status = new BatteryStatusResponse();
+                    status.setRsoc(50); status.setOperatingMode("1");
+                    status.setConsumptionW(12040); status.setPacTotalW(-5000);
+                    var commands = mock(BatteryCommandService.class);
+                    when(commands.isOperatingModeEnabled()).thenReturn(true);
+                    when(commands.getStatus()).thenReturn(new ApiResponse<>(
+                            true, HttpStatus.OK, "ok", status));
+                    when(commands.setChargePoint(anyInt())).thenReturn(
+                            new ApiResponse<>(true, HttpStatus.CREATED, "ok", null));
+                    when(commands.setNeutralSetPoint()).thenReturn(
+                            new ApiResponse<>(true, HttpStatus.CREATED, "ok", null));
+                    when(commands.setConfiguration(eq("EM_OperatingMode"),
+                            anyString())).thenAnswer(call -> {
+                        status.setOperatingMode(call.getArgument(1));
+                        return new ApiResponse<>(true, HttpStatus.OK, "ok", null);
+                    });
+                    var bms = new BatteryManagementService(commands,
+                            mock(ChargingScheduleRepository.class));
+                    var target = mock(SeasonalTargetStateOfChargeService.class);
+                    when(target.getCurrentTargetStateOfCharge()).thenReturn(90);
+                    for (String field : new String[]{"defaultChargeWatt", "gridImportLimitWatt", "inverterMaxWattConfigured"})
+                        ReflectionTestUtils.setField(bms, field, 5000);
+                    ReflectionTestUtils.setField(bms, "seasonalTargetStateOfChargeService", target);
+                    ReflectionTestUtils.setField(bms, "nightChargingIdle", quiet);
+                    ReflectionTestUtils.setField(bms, "scheduleHoldMs", 600_000L);
+                    ReflectionTestUtils.setField(bms, "manualHoldMs", 900_000L);
+                    if (quiet) assertTrue(bms.activateNightIdleHold());
+                    assertTrue(manual ? bms.initCharging(true) : bms.scheduleHoldTick());
+                    assertEquals(5000, bms.getLastSetpointW());
+                    assertFalse(bms.isNightIdleActive());
+                    assertEquals(16, policy(POWER, true, 0).target(charger(3, 11.04f, 16, 16),
+                            battery(0, 12040, -5000, 50, 0), 0));
+                    assertTrue(bms.returnToConfiguredControl(true));
+                    assertEquals(quiet, bms.isNightIdleActive());
+                    assertEquals(0, bms.getLastSetpointW());
+                    assertEquals(16, policy(POWER, true, 0).target(charger(3, 11.04f, 16, 16),
+                            battery(0, 12040, 0, 50, 0), 0));
+                    // A second charging cycle must also override the restored night protection.
+                    assertTrue(bms.scheduleHoldTick());
+                    assertEquals(5000, bms.getLastSetpointW());
+                }
+            }
+        } finally { NightConfig.updateNightHours(start, end); }
+    }
     private static ChargePolicy policy(WallboxSettings.Mode mode, boolean includesEv, int hold) {
         return new ChargePolicy(new WallboxSettings("localhost", 502, 1, mode, 8000,
                 25, 5, hold, includesEv));

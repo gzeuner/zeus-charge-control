@@ -24,6 +24,10 @@ module.exports = defineConfig({
       },
     },
     {
+      name: "tablet",
+      use: { ...devices["iPad Mini"], defaultBrowserType: "chromium" },
+    },
+    {
       name: "mobile",
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
