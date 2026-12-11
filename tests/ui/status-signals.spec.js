@@ -345,7 +345,7 @@ test("unchanged status does not repeatedly announce the quiet-hours summary", as
   );
 });
 
-test("original wordmark and monitor load locally and fit phones and larger screens", async ({
+test("app wordmark and monitor load locally and fit phones and larger screens", async ({
   page,
 }) => {
   await page.goto("/charging-status?lang=de");
