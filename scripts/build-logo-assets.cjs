@@ -1,36 +1,29 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Reuse the original pixels: no redrawn lettering or generated logo variants.
-// SVG viewBoxes crop the artwork; the alpha mask removes the dark outer matte
-// while retaining cyan edges and the original dark monitor screen.
-const root = path.resolve(__dirname, "..");
-const source = fs
-  .readFileSync(path.join(root, "images/zeus-charge-control-640x480.png"))
-  .toString("base64");
-const destination = path.join(root, "src/main/resources/static/images");
+// Draw the app branding as vector shapes. The original README image is separate.
+const destination = path.resolve(
+  __dirname,
+  "../src/main/resources/static/images",
+);
+const monitor = `<rect x="8" y="7" width="84" height="65" rx="13" fill="#102d38" stroke="#21c7d5" stroke-width="4"/>
+  <rect x="14" y="13" width="72" height="53" rx="8" fill="none" stroke="#a4f5ef" stroke-width="1.5"/>
+  <path d="M22 24h25v7h-8v23h-9V31h-8zm31 0h25v7h-8v23h-9V31h-8z" fill="#80eee7"/>
+  <path d="M43 72h14l2 8h9v5H32v-5h9z" fill="#102d38" stroke="#21c7d5" stroke-width="3" stroke-linejoin="round"/>`;
+const wordmark = `<text x="4" y="67" font-family="Arial, sans-serif" font-weight="800" font-size="68" letter-spacing="1" fill="#087d82" stroke="#b4faf2" stroke-width="1.5" paint-order="stroke">ZEUS</text>
+  <path d="M211 14l-11 24h9l-5 20 19-28h-10l7-16z" fill="#f2bf57" stroke="#102d38" stroke-width="1.5" stroke-linejoin="round"/>
+  <text x="6" y="91" font-family="Arial, sans-serif" font-weight="700" font-size="16" letter-spacing="2.3" fill="#087d82" stroke="#b4faf2" stroke-width="0.7" paint-order="stroke">CHARGE CONTROL</text>`;
 const assets = [
-  ["zeus-wordmark.svg", "180 278 290 106", 290, 106, false],
-  ["zeus-monitor.svg", "222 101 194 171", 194, 171, true],
-  ["zeus-logo.svg", "170 98 300 300", 300, 300, true],
+  ["zeus-monitor.svg", "0 0 100 92", monitor],
+  ["zeus-wordmark.svg", "0 0 240 100", wordmark],
+  [
+    "zeus-logo.svg",
+    "0 0 240 225",
+    `<g transform="translate(70 0)">${monitor}</g>\n  <g transform="translate(0 118)">${wordmark}</g>`,
+  ],
 ];
-
-for (const [name, viewBox, width, height, monitor] of assets) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}">
-  <defs>
-    <image id="original" width="640" height="480" href="data:image/png;base64,${source}"/>
-    <filter id="cyan-alpha" x="0" y="0" width="640" height="480" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -12 12 0 0 -2"/>
-      <feMorphology operator="dilate" radius="1.4"/>
-      <feGaussianBlur stdDeviation="0.3"/>
-    </filter>
-    <mask id="cutout" x="0" y="0" width="640" height="480" maskUnits="userSpaceOnUse" style="mask-type:alpha">
-      <use href="#original" filter="url(#cyan-alpha)"/>
-${monitor ? '      <rect x="242" y="122" width="154" height="110" rx="13" fill="white"/>\n' : ""}    </mask>
-  </defs>
-  <use href="#original" mask="url(#cutout)"/>
-</svg>
-`;
+for (const [name, viewBox, artwork] of assets) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" role="img">\n  ${artwork}\n</svg>\n`;
   fs.writeFileSync(path.join(destination, name), svg);
-  console.log(`Created ${name} (${width} x ${height})`);
+  console.log(`Created ${name}`);
 }
