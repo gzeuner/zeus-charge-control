@@ -9,7 +9,7 @@
     "test:ui": "playwright test",
     "prescreenshots": "mvn -q test-compile dependency:build-classpath -Dmdep.outputFile=target/ui-test-classpath.txt",
     "screenshots": "playwright test screenshots.spec.js",
-    "format:check": "prettier --check src/main/resources/static/css/darkmode.css src/main/resources/static/js/main.js src/main/resources/templates/chargingStatusView.html src/main/resources/templates/fragments/charging-status.html src/main/resources/templates/license_*.html scripts/*.cjs tests/ui/*.js playwright.config.js package.json"
+    "format:check": "prettier --check src/main/resources/static/css/darkmode.css src/main/resources/static/js/main.js src/main/resources/static/js/energy-history.js src/main/resources/templates/chargingStatusView.html src/main/resources/templates/fragments/charging-status.html src/main/resources/templates/license_*.html scripts/*.cjs tests/ui/*.js playwright.config.js package.json"
   },
   "engines": {
     "node": ">=22"

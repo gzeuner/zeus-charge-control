@@ -30,7 +30,8 @@ import static org.mockito.Mockito.*;
 @AutoConfigurationPackage(basePackages = "de.zeus.power")
 @EnableConfigurationProperties({BatteryProperties.class, PriceDisplayProperties.class})
 @Import({ChargingStatusController.class, LicenseController.class, WebConfig.class,
-        PriceDisplayService.class, BatteryCapacityService.class, TestEndpoints.class, SampleDataAdvice.class})
+        PriceDisplayService.class, BatteryCapacityService.class, EnergyHistoryService.class,
+        EnergyHistoryController.class, TestEndpoints.class, SampleDataAdvice.class})
 public class UiTestApplication {
     public static void main(String[] args) throws java.io.IOException {
         SpringApplication app = new SpringApplication(UiTestApplication.class);

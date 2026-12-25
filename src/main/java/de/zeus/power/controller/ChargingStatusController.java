@@ -56,6 +56,7 @@ public class ChargingStatusController {
     @Autowired private SeasonalTargetStateOfChargeService seasonalTargetStateOfChargeService;
     @Autowired private BatteryStatusMetricsService batteryStatusMetricsService;
     @Autowired private BatteryCapacityService batteryCapacityService;
+    @Autowired(required = false) private de.zeus.power.service.AdaptivePlanState adaptivePlanState;
 
     @GetMapping("/")
     public String home() {
@@ -66,6 +67,7 @@ public class ChargingStatusController {
     public String getChargingStatus(HttpServletRequest request, @RequestParam(name = "lang", required = false) String lang, Model model) {
         Locale locale = LocaleContextHolder.getLocale();
         model.addAttribute("lang", locale.getLanguage());
+        model.addAttribute("timeZone", java.time.ZoneId.systemDefault().getId());
 
         List<MarketPrice> marketPrices = marketPriceService.getAllMarketPrices()
                 .stream()
@@ -321,6 +323,7 @@ public class ChargingStatusController {
         status.put("productionW", batteryStatus != null ? batteryStatus.getProductionW() : null);
         status.put("consumptionW", batteryStatus != null ? batteryStatus.getConsumptionW() : null);
         status.put("targetStateOfCharge", currentTargetStateOfCharge());
+        status.put("adaptivePlan", adaptivePlanState != null ? adaptivePlanState.current() : null);
         status.put("activeSeasonLabel", resolveActiveSeasonLabel(LocaleContextHolder.getLocale()));
         status.put("lastSetpointW", batteryManagementService.getLastSetpointW());
         status.put("nightStartHour", NightConfig.getNightStartHour());

@@ -277,9 +277,33 @@ function renderStatus() {
     "batteryWarningText",
     s.batteryNotConfigured ? t.configured : t.batteryUnavailable,
   );
+  renderAdaptivePlan();
   renderSignals();
   renderPriceSummary();
   setControls();
+}
+function renderAdaptivePlan() {
+  const plan =
+    connected && statusData?.batteryAvailable ? statusData.adaptivePlan : null;
+  document.getElementById("adaptivePlanDetails").hidden = !plan?.active;
+  text(
+    "adaptivePlanMode",
+    plan?.active ? t.adaptiveActive : t.adaptiveFallback,
+  );
+  if (!plan?.active) return;
+  text("adaptiveProjected", `${format(plan.plannedSoc, 0)} %`);
+  text("adaptiveReference", `${format(plan.preferredSoc, 0)} %`);
+  text("adaptiveLimit", `${format(plan.maximumSoc, 0)} %`);
+  text("adaptiveReserve", `${format(plan.minimumSoc, 0)} %`);
+  const next = number(plan.nextWindowStart);
+  text(
+    "adaptiveNext",
+    next == null
+      ? t.adaptiveNone
+      : next <= Date.now()
+        ? t.adaptiveNow
+        : `${t.adaptiveNext}: ${dateTime(next)}`,
+  );
 }
 function signal(id, value) {
   document.getElementById(id).dataset.signal = value;

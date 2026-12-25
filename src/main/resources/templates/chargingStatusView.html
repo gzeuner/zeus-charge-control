@@ -47,6 +47,25 @@
           startCharging: /*[[#{ui.startAction}]]*/ "Start grid charging",
           stopCharging: /*[[#{ui.stopAction}]]*/ "Stop grid charging",
           chart: /*[[#{chart}]]*/ "Chart",
+          adaptiveActive:
+            /*[[#{adaptive.active}]]*/ "Adaptive charging plan active",
+          adaptiveFallback:
+            /*[[#{adaptive.fallback}]]*/ "Standard charging schedule active",
+          adaptiveNext: /*[[#{adaptive.next}]]*/ "Next charging window",
+          adaptiveNow: /*[[#{adaptive.now}]]*/ "Charging window active now",
+          adaptiveNone:
+            /*[[#{adaptive.none}]]*/ "No grid charge currently needed",
+          historyToday: /*[[#{history.today}]]*/ "Today",
+          historyEmpty:
+            /*[[#{history.empty}]]*/ "No measurements available yet.",
+          historyError: /*[[#{history.error}]]*/ "History could not be loaded.",
+          historySolar: /*[[#{history.solar}]]*/ "Solar production",
+          historyGrid: /*[[#{history.grid}]]*/ "Grid import",
+          historyCharge: /*[[#{history.charge}]]*/ "Battery charge",
+          historyDischarge: /*[[#{history.discharge}]]*/ "Battery discharge",
+          historySoc: /*[[#{history.soc}]]*/ "Charge level",
+          historySourceGrid: /*[[#{history.sourceGrid}]]*/ "Grid to battery",
+          historySourceSolar: /*[[#{history.sourceSolar}]]*/ "Solar to battery",
           table: /*[[#{table}]]*/ "Table",
           price: /*[[#{price}]]*/ "Price",
           startTime: /*[[#{startTime}]]*/ "Start",
@@ -110,9 +129,11 @@
         ),
         nightStartHour: /*[[${nightStartHour}]]*/ 19,
         nightEndHour: /*[[${nightEndHour}]]*/ 6,
+        timeZone: /*[[${timeZone}]]*/ "UTC",
       };
     </script>
     <script th:src="@{/js/main.js}" defer></script>
+    <script th:src="@{/js/energy-history.js}" defer></script>
     <script th:src="@{/js/wallbox.js}" defer></script>
     <script th:src="@{/js/kostal.js}" defer></script>
   </head>
@@ -209,6 +230,99 @@
             th:replace="~{fragments/charging-status :: controlSidebar}"
           ></aside>
         </div>
+        <section
+          class="panel adaptive-plan"
+          aria-labelledby="adaptivePlanTitle"
+        >
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow" th:text="#{adaptive.kicker}">LADEPLAN</p>
+              <h2 id="adaptivePlanTitle" th:text="#{adaptive.title}">
+                Vorausschauende Netzladung
+              </h2>
+              <p class="panel-description" th:text="#{adaptive.help}">
+                Ladefenster aus Strompreis, Verbrauch und Wetterprognose.
+              </p>
+            </div>
+          </div>
+          <p id="adaptivePlanMode" class="adaptive-plan-mode" role="status"></p>
+          <dl id="adaptivePlanDetails" class="adaptive-plan-details" hidden>
+            <div>
+              <dt th:text="#{adaptive.projected}">Prognose</dt>
+              <dd id="adaptiveProjected">—</dd>
+            </div>
+            <div>
+              <dt th:text="#{adaptive.reference}">Richtwert</dt>
+              <dd id="adaptiveReference">—</dd>
+            </div>
+            <div>
+              <dt th:text="#{adaptive.limit}">Ladegrenze</dt>
+              <dd id="adaptiveLimit">—</dd>
+            </div>
+            <div>
+              <dt th:text="#{adaptive.reserve}">Sicherheitsreserve</dt>
+              <dd id="adaptiveReserve">—</dd>
+            </div>
+            <div>
+              <dt th:text="#{adaptive.nextLabel}">Ladefenster</dt>
+              <dd id="adaptiveNext">—</dd>
+            </div>
+          </dl>
+        </section>
+        <section
+          class="panel energy-history"
+          aria-labelledby="energyHistoryTitle"
+        >
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow" th:text="#{history.kicker}">ENERGY FLOW</p>
+              <h2
+                class="panel-title"
+                id="energyHistoryTitle"
+                th:text="#{history.title}"
+              >
+                Your battery history
+              </h2>
+              <p class="panel-description" th:text="#{history.help}">
+                Solar production, grid import and battery charge over the last
+                five days.
+              </p>
+            </div>
+          </div>
+          <div class="history-navigation">
+            <button
+              type="button"
+              id="historyPrevious"
+              th:attr="aria-label=#{history.previous}"
+              aria-controls="energyHistoryChartContainer"
+            >
+              &#8592;
+            </button>
+            <strong id="historyDate" aria-live="polite"></strong>
+            <button
+              type="button"
+              id="historyNext"
+              th:attr="aria-label=#{history.next}"
+              aria-controls="energyHistoryChartContainer"
+            >
+              &#8594;
+            </button>
+          </div>
+          <p
+            id="energyHistoryMessage"
+            class="panel-description"
+            role="status"
+            hidden
+          ></p>
+          <div id="energyHistoryChartContainer" class="history-chart" hidden>
+            <canvas
+              id="energyHistoryChart"
+              role="img"
+              th:attr="aria-label=#{history.chartLabel}"
+              >Energy history chart</canvas
+            >
+          </div>
+        </section>
         <section
           th:replace="~{fragments/charging-status :: dataSection}"
         ></section>
