@@ -25,10 +25,15 @@ Zeus Charge Control plant die Netzladung eines PV-Batteriespeichers anhand dynam
 
 - **Ladeplanung:** günstige Preisfenster, regelmäßige Neuplanung und Bedarfsladung bei drohender Reserveunterschreitung.
 - **Dashboard:** Live-Status, Batterie- und Leistungswerte, Diagramme, Ladeplan sowie manuelle Steuerung auf Desktop, Tablet und Smartphone.
+- **Energieverlauf:** Tagesansicht für Solarproduktion, Netzbezug, Batterieleistung und Ladestand. Messungen werden alle fünf Minuten gespeichert und nach 120 Stunden automatisch gelöscht.
 - **Nachtruhe:** schützt vor Entladung; PV-Laden und geplantes oder manuelles Netzladen bleiben möglich.
 - **Preise und Wetter:** aWATTar oder Tibber als Preisquelle; Wetterdaten von Open-Meteo optional.
 - **Optionale Geräte:** ETREL-INCH-Wallbox mit ECO, SMART und POWER; KOSTAL-Wechselrichter lesend über Modbus.
 - **Oberfläche:** Deutsch und Englisch sowie fünf Themes: Nord, Midnight, Forest, Solar und Ember.
+
+Der adaptive Planer erzeugt direkt ausführbare Ladefenster. Er vergleicht Netzladekosten inklusive Tarifaufschlägen mit dem voraussichtlichen Verbrauch und dem Ladestand am Ende des Preisfensters. Die konfigurierten saisonalen Ladeziele sind dabei Richtwerte; Sicherheitsreserve und saisonale Ladegrenze bleiben feste Grenzen. Der Planer ist ohne zusätzliche Properties aktiv. Wetterdaten beeinflussen den Richtwert, wenn `weather.api.enabled`, Koordinaten und `scheduling.preview.pv-kwp` konfiguriert sind. Fehlen benötigte Preis- oder Wetterdaten, übernimmt die bisherige Ladeplanung. Manuelle Eingriffe und die vorhandenen Schutzmechanismen bleiben wirksam. Optionale Einstellungen stehen in der Konfigurationsvorlage unter `scheduling.adaptive.*`.
+
+Der Energieverlauf beginnt mit dem ersten Start dieser Version; frühere Werte können ohne vorhandene Messdaten nicht nachträglich rekonstruiert werden. Die angezeigten Stromflüsse und Ladestandsänderungen sind zeitlich verbunden, aber keine exakte Zuordnung jeder Ladung zu einer einzelnen Quelle.
 
 ### Unterstützte Geräte und Grenzen
 
@@ -45,6 +50,8 @@ Zeus ist kein vollständiges Energiemanagementsystem und ersetzt weder zertifizi
 ### Voraussetzungen
 
 Java **21 oder neuer**, Maven **3.9 oder neuer**, ein kompatibler Sonnen-Speicher mit API-v2-Zugriff sowie eine an die Anlage angepasste Konfiguration. Node.js **22 oder neuer** wird nur für GUI-Tests und die Verwaltung der Browser-Abhängigkeiten benötigt.
+
+Vor dem Build mit `mvn -version` prüfen, dass Maven Java 21 oder neuer verwendet. Falls dort Java 17 steht, `JAVA_HOME` auf ein JDK 21 setzen und dessen `bin`-Verzeichnis im selben Terminal an den Anfang von `PATH` stellen.
 
 ### Konfigurieren und starten
 
@@ -110,10 +117,15 @@ Zeus Charge Control schedules grid charging for a PV battery using dynamic elect
 
 - Price-based scheduling, periodic replanning and demand charging when the reserve is at risk.
 - Live battery readings, charts, charging plans and manual controls across desktop, tablet and phone.
+- A daily energy history for solar production, grid import, battery power and charge level. Samples are stored every five minutes and automatically removed after 120 hours.
 - Quiet hours that prevent discharge while allowing solar, scheduled and manual charging.
 - aWATTar or Tibber prices and optional Open-Meteo weather data.
 - Optional ETREL INCH wallbox control and read-only KOSTAL Modbus integration.
 - German and English interface with five themes.
+
+The adaptive planner directly creates executable charging windows. It weighs gross grid prices against expected demand and the projected charge level at the end of the price horizon. The configured seasonal charge targets are guidelines; the reserve and seasonal charge ceiling remain hard limits. The planner is enabled without additional properties. Weather can lower the guideline when `weather.api.enabled`, coordinates and `scheduling.preview.pv-kwp` are configured. If required prices or forecast data are missing, the existing planner takes over. Manual controls and existing charging guards still apply. Optional settings are listed under `scheduling.adaptive.*` in the properties template.
+
+Energy history starts collecting when this version first runs; earlier readings cannot be reconstructed without existing measurements. The power flows and charge level are shown together, but a change in charge level cannot always be attributed to one source.
 
 ### Supported devices and limitations
 
@@ -130,6 +142,8 @@ Zeus is not a complete energy management system and does not replace certified p
 ### Requirements and quick start
 
 You need Java **21 or newer**, Maven **3.9 or newer**, a compatible Sonnen battery with API v2 access and settings suited to your installation. Node.js **22 or newer** is only needed for UI tests and browser asset maintenance.
+
+Before building, run `mvn -version` and confirm that Maven uses Java 21 or newer. If it reports Java 17, point `JAVA_HOME` to a JDK 21 and place its `bin` directory first in `PATH` in the same terminal.
 
 ```bash
 mvn clean package

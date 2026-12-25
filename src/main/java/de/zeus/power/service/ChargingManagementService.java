@@ -53,6 +53,9 @@ public class ChargingManagementService {
     @Autowired(required = false) private BatteryProperties batteryProperties; // nightPauseWatts & holdIntervalSeconds
     @Autowired private WeatherForecastService weatherForecastService;
     @Autowired private SeasonalTargetStateOfChargeService seasonalTargetStateOfChargeService;
+    @Autowired(required = false) private AdaptiveChargingPlanner adaptiveChargingPlanner;
+    @Autowired(required = false) private AdaptivePlanState adaptivePlanState;
+    @Autowired(required = false) private PriceDisplayService adaptivePriceDisplayService;
 
     @Value("${nighttime.max.periods:2}")
     private int maxNighttimePeriods;
@@ -80,6 +83,12 @@ public class ChargingManagementService {
     private double previewPvKwp;
     @Value("${scheduling.preview.household-watts:0}")
     private double previewLoad;
+    @Value("${scheduling.adaptive.enabled:true}")
+    private boolean adaptiveEnabled = true;
+    @Value("${scheduling.adaptive.min.household.watts:300}")
+    private double adaptiveMinimumLoadW = 300;
+    @Value("${battery.charging.efficiency:0.9}")
+    private double adaptiveEfficiency = 0.9;
     @Value("${battery.rsoc.min.floor:15}")
     private int reserve;
     @Value("${scheduling.reserve.buffer.pct:5}")
@@ -251,6 +260,7 @@ public class ChargingManagementService {
 
     private boolean shouldDefer(ChargingSchedule current, long now) {
         if (needsImmediateCharging(now, batteryManagementService.getCurrentBatteryStatus())) return false;
+        if (adaptivePlanState != null && adaptivePlanState.active()) return false;
         var target = cheaperWindow(current, chargingScheduleRepository.findAll(), now);
         if (target.isPresent()) {
             LogFilter.logInfo(getClass(), "Window {} deferred for cheaper window {}.", current.getId(),
@@ -367,6 +377,8 @@ public class ChargingManagementService {
         int currentRsoc = batteryManagementService.getRelativeStateOfCharge();
         List<MarketPrice> marketPrices = marketPriceRepository.findAll();
         int targetRsoc = currentTargetStateOfCharge();
+        if (tryAdaptivePlan(marketPrices, targetRsoc)) return;
+        if (adaptivePlanState != null) adaptivePlanState.clear();
         if (previewPvKwp > 0 && previewLoad > 0) {
             weatherForecastService.previewGridTarget(System.currentTimeMillis(), targetRsoc, reserve,
                     capacityService.resolveTotalCapacityWh(), previewPvKwp, previewLoad)
@@ -385,6 +397,80 @@ public class ChargingManagementService {
         schedulePlannedCharging();
         scheduleStopPlannedCharging();
         scheduleEndOfNightResetTask();
+    }
+
+    /**
+     * Publish a directly executable schedule only when prices, battery readings and the
+     * conservative energy simulation are complete. Existing control and reserve guards remain
+     * responsible for executing each selected window.
+     */
+    private boolean tryAdaptivePlan(List<MarketPrice> marketPrices, int seasonalTarget) {
+        if (!adaptiveEnabled || adaptiveChargingPlanner == null || adaptivePlanState == null
+                || adaptivePriceDisplayService == null || batteryManagementService.isBatteryNotConfigured()) return false;
+        BatteryStatusResponse status = batteryManagementService.getCurrentBatteryStatus();
+        if (status == null || marketPrices == null || marketPrices.isEmpty()) return false;
+        double capacityWh = capacityService.resolveTotalCapacityWh();
+        double householdW = Math.max(Math.max(0, adaptiveMinimumLoadW),
+                previewLoad > 0 ? previewLoad : status.getConsumptionW());
+        int safetyFloor = Math.max(0, reserve + Math.max(0, reserveBuffer));
+        if (capacityWh <= 0 || safetyFloor >= seasonalTarget) return false;
+
+        int preferred = seasonalTarget;
+        if (weatherForecastService != null && weatherForecastService.isEnabled() && previewPvKwp > 0) {
+            var forecast = weatherForecastService.previewGridTarget(System.currentTimeMillis(), seasonalTarget,
+                    safetyFloor, capacityWh, previewPvKwp, householdW);
+            if (forecast.isEmpty()) return false;
+            preferred = Math.max(safetyFloor + 1, Math.min(seasonalTarget, forecast.get()));
+        }
+
+        long now = System.currentTimeMillis();
+        try {
+            var slots = marketPrices.stream().map(p -> new AdaptiveChargingPlanner.PriceSlot(
+                    p.getStartTimestamp(), p.getEndTimestamp(), p.getPriceInCentPerKWh(),
+                    adaptivePriceDisplayService.calculate(java.math.BigDecimal.valueOf(
+                            p.getPriceInCentPerKWh())).getTotalBruttoCt().doubleValue())).toList();
+            double chargeWatts = batteryManagementService.getDefaultChargingPointWatts();
+            if (batteryProperties != null && batteryProperties.getGridImportLimitWatts() > 0)
+                chargeWatts = Math.min(chargeWatts, batteryProperties.getGridImportLimitWatts());
+            var request = new AdaptiveChargingPlanner.Request(now, status.getRsoc(), preferred,
+                    seasonalTarget, safetyFloor, capacityWh, householdW, chargeWatts, adaptiveEfficiency, slots);
+            var proposed = adaptiveChargingPlanner.plan(request);
+            if (proposed.isEmpty()) return false;
+
+            var plan = proposed.get();
+            Set<ChargingSchedule> selected = new HashSet<>();
+            var alreadyActive = chargingScheduleRepository.findAll().stream()
+                    .filter(s -> s.getStartTimestamp() <= now && s.getEndTimestamp() > now).toList();
+            for (var window : plan.windows()) {
+                if (window.end() <= now + 1000
+                        || alreadyActive.stream().anyMatch(s -> window.start() < s.getEndTimestamp()
+                        && window.end() > s.getStartTimestamp())) continue;
+                ChargingSchedule schedule = new ChargingSchedule();
+                schedule.setStartTimestamp(Math.max(now + 1000, window.start()));
+                schedule.setEndTimestamp(window.end());
+                schedule.setPrice(window.marketCtPerKwh());
+                selected.add(schedule);
+            }
+            synchronizeSchedules(selected);
+            Set<String> persistedWindows = chargingScheduleRepository.findAll().stream()
+                    .map(s -> s.getStartTimestamp() + "-" + s.getEndTimestamp())
+                    .collect(Collectors.toSet());
+            if (selected.stream().anyMatch(s -> !persistedWindows.contains(
+                    s.getStartTimestamp() + "-" + s.getEndTimestamp()))) {
+                throw new IllegalStateException("A selected charging window could not be persisted");
+            }
+            adaptivePlanState.publish(plan, Math.min(plan.horizonEnd(), now + 3_600_000L));
+            schedulePlannedCharging();
+            scheduleStopPlannedCharging();
+            scheduleEndOfNightResetTask();
+            LogFilter.logInfo(getClass(), "Adaptive plan active: windows={}, projected RSOC={}%, seasonal reference={}%, floor={}%.",
+                    selected.size(), plan.projectedSoc(), seasonalTarget, safetyFloor);
+            return true;
+        } catch (RuntimeException ex) {
+            adaptivePlanState.clear();
+            LogFilter.logWarn(getClass(), "Adaptive plan unavailable; using existing schedule logic: {}", ex.getMessage());
+            return false;
+        }
     }
 
     // -------- buffering / thresholds
@@ -431,6 +517,7 @@ public class ChargingManagementService {
     // -------- add/remove & synchronize
 
     private boolean shouldOptimize() {
+        if (adaptiveEnabled && adaptiveChargingPlanner != null) return true;
         int currentRsoc = batteryManagementService.getRelativeStateOfCharge();
         long currentTime = System.currentTimeMillis();
         boolean hasFuture = chargingScheduleRepository.findAll().stream().anyMatch(s -> s.getEndTimestamp() > currentTime);

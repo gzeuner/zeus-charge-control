@@ -37,6 +37,8 @@ battery.season.summer.target-state-of-charge=${BATTERY_SUMMER_TARGET_SOC:60}
 battery.status.cache.duration.seconds=${BATTERY_STATUS_CACHE_SECONDS:10}
 battery.config.cache.duration.seconds=${BATTERY_CONFIG_CACHE_SECONDS:300}
 battery.history.max.entries=${BATTERY_HISTORY_MAX_ENTRIES:24}
+# Persistent energy history: 5-minute samples, retained for 120 hours.
+history.sample.interval.ms=${HISTORY_SAMPLE_INTERVAL_MS:300000}
 battery.automatic.mode.check.interval=${BATTERY_MODE_CHECK_INTERVAL_MS:60000}
 battery.pv.only.enabled=${BATTERY_PV_ONLY_ENABLED:true}
 battery.hold.interval.seconds=${BATTERY_HOLD_INTERVAL_SECONDS:15}
@@ -83,6 +85,14 @@ scheduling.addition.score.alpha.ct.per.min=${SCHEDULING_ADDITION_SCORE_ALPHA_CT_
 scheduling.addition.small.max.extra.ct=${SCHEDULING_ADDITION_SMALL_MAX_EXTRA_CT:0.5}
 scheduling.addition.small.need.kwh=${SCHEDULING_ADDITION_SMALL_NEED_KWH:0.5}
 scheduling.grid-guard.mode=${SCHEDULING_GRID_GUARD_MODE:ACTIVE}
+# Adaptive planner directly creates executable charging windows from gross price, demand and reserve.
+# The seasonal target is a soft preference; it remains the hard upper charge limit.
+# Missing price coverage or a required weather forecast returns to the existing planner.
+scheduling.adaptive.enabled=${SCHEDULING_ADAPTIVE_ENABLED:true}
+scheduling.adaptive.horizon.hours=${SCHEDULING_ADAPTIVE_HORIZON_HOURS:12}
+scheduling.adaptive.shortfall.ct-per-kwh=${SCHEDULING_ADAPTIVE_SHORTFALL_CT_PER_KWH:40}
+scheduling.adaptive.start.cost.ct=${SCHEDULING_ADAPTIVE_START_COST_CT:0.5}
+scheduling.adaptive.min.household.watts=${SCHEDULING_ADAPTIVE_MIN_HOUSEHOLD_WATTS:300}
 # Set actual site values to enable forecast-based grid-target preview; zero disables that preview.
 scheduling.preview.pv-kwp=${SCHEDULING_PREVIEW_PV_KWP:0}
 scheduling.preview.household-watts=${SCHEDULING_PREVIEW_HOUSEHOLD_WATTS:0}
