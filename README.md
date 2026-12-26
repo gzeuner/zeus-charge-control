@@ -33,6 +33,8 @@ Zeus Charge Control plant die Netzladung eines PV-Batteriespeichers anhand dynam
 
 Der adaptive Planer erzeugt direkt ausführbare Ladefenster. Er vergleicht Netzladekosten inklusive Tarifaufschlägen mit dem voraussichtlichen Verbrauch und dem Ladestand am Ende des Preisfensters. Die konfigurierten saisonalen Ladeziele sind dabei Richtwerte; Sicherheitsreserve und saisonale Ladegrenze bleiben feste Grenzen. Der Planer ist ohne zusätzliche Properties aktiv. Wetterdaten beeinflussen den Richtwert, wenn `weather.api.enabled`, Koordinaten und `scheduling.preview.pv-kwp` konfiguriert sind. Fehlen benötigte Preis- oder Wetterdaten, übernimmt die bisherige Ladeplanung. Manuelle Eingriffe und die vorhandenen Schutzmechanismen bleiben wirksam. Optionale Einstellungen stehen in der Konfigurationsvorlage unter `scheduling.adaptive.*`.
 
+Eine Bedarfsladung startet nur, wenn die Reserve innerhalb des mit `scheduling.demand.lookahead.minutes` begrenzten Vorlaufs gefährdet ist. Sie lädt bis zu einem berechneten Überbrückungswert mit Puffer, höchstens bis zur saisonalen Ladegrenze. Ein weit entferntes günstiges Fenster allein löst damit keine dauernden Nachladungen nahe dem saisonalen Richtwert aus.
+
 Der Energieverlauf beginnt mit dem ersten Start dieser Version; frühere Werte können ohne vorhandene Messdaten nicht nachträglich rekonstruiert werden. Die angezeigten Stromflüsse und Ladestandsänderungen sind zeitlich verbunden, aber keine exakte Zuordnung jeder Ladung zu einer einzelnen Quelle.
 
 ### Unterstützte Geräte und Grenzen
@@ -124,6 +126,8 @@ Zeus Charge Control schedules grid charging for a PV battery using dynamic elect
 - German and English interface with five themes.
 
 The adaptive planner directly creates executable charging windows. It weighs gross grid prices against expected demand and the projected charge level at the end of the price horizon. The configured seasonal charge targets are guidelines; the reserve and seasonal charge ceiling remain hard limits. The planner is enabled without additional properties. Weather can lower the guideline when `weather.api.enabled`, coordinates and `scheduling.preview.pv-kwp` are configured. If required prices or forecast data are missing, the existing planner takes over. Manual controls and existing charging guards still apply. Optional settings are listed under `scheduling.adaptive.*` in the properties template.
+
+Demand charging starts only when the reserve is at risk within the lookahead capped by `scheduling.demand.lookahead.minutes`. It stops at a calculated bridge level with a buffer, never above the seasonal charge ceiling. A distant cheap window alone therefore does not cause repeated top-ups near the seasonal guideline.
 
 Energy history starts collecting when this version first runs; earlier readings cannot be reconstructed without existing measurements. The power flows and charge level are shown together, but a change in charge level cannot always be attributed to one source.
 

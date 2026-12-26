@@ -287,20 +287,29 @@ public class ChargingManagementService {
 
     /** Prices determine when to charge only while the reserve remains reachable. */
     private boolean needsImmediateCharging(long now, BatteryStatusResponse status) {
-        return needsImmediateCharging(now, status, false);
+        return demandChargePlan(now, status).needed();
     }
 
-    private boolean needsImmediateCharging(long now, BatteryStatusResponse status, boolean alreadyCharging) {
-        if (status == null || status.getRsoc() >= currentTargetStateOfCharge()) return false;
+    private record DemandChargePlan(boolean needed, int stopRsoc) {}
+
+    private DemandChargePlan demandChargePlan(long now, BatteryStatusResponse status) {
+        int seasonalCeiling = currentTargetStateOfCharge();
+        if (status == null || status.getRsoc() >= seasonalCeiling) return new DemandChargePlan(false, seasonalCeiling);
         int buffer = Math.max(0, reserveBuffer);
-        int floorWithBuffer = Math.min(currentTargetStateOfCharge(), reserve + buffer
-                + (alreadyCharging ? Math.max(1, buffer) : 0));
-        if (status.getRsoc() <= floorWithBuffer) return true;
+        int floorWithBuffer = Math.min(seasonalCeiling, reserve + buffer);
+        // The next cheap window can be many hours away. Only an imminent reserve risk
+        // warrants demand charging; later demand is reconsidered on every monitor tick.
+        long lookaheadEnd = now + Math.max(1, demandLookaheadMinutes) * 60_000L;
         long nextStart = chargingScheduleRepository.findAll().stream()
                 .filter(s -> s.getEndTimestamp() > now)
                 .mapToLong(s -> Math.max(now, s.getStartTimestamp())).min()
-                .orElse(now + Math.max(1, demandLookaheadMinutes) * 60_000L);
-        return chargingUtils.projectRsocAt(nextStart, status.getRsoc(), batteryManagementService) <= floorWithBuffer;
+                .orElse(lookaheadEnd);
+        int projected = chargingUtils.projectRsocAt(Math.min(nextStart, lookaheadEnd),
+                status.getRsoc(), batteryManagementService);
+        int expectedDrop = Math.max(0, status.getRsoc() - projected);
+        int stopRsoc = Math.min(seasonalCeiling, floorWithBuffer + expectedDrop + buffer);
+        return new DemandChargePlan(status.getRsoc() <= floorWithBuffer || projected <= floorWithBuffer,
+                stopRsoc);
     }
 
     private synchronized void monitorDemandCharging(long now, BatteryStatusResponse status) {
@@ -311,19 +320,21 @@ public class ChargingManagementService {
         if (!demandChargingActive && batteryManagementService.isOwnerProtected()
                 && !batteryManagementService.isNightIdleActive()) return;
         if (!holdTasks.isEmpty()) { demandChargingActive = false; return; }
-        if (!needsImmediateCharging(now, status, demandChargingActive)) {
-            if (demandChargingActive) {
-                // Continue retrying a failed handback through reconcileControl().
-                batteryManagementService.returnToConfiguredControl(true);
-                demandChargingActive = false;
-            }
+        DemandChargePlan plan = demandChargePlan(now, status);
+        if (!demandChargingActive && !plan.needed()) return;
+        if (status == null || status.getRsoc() >= plan.stopRsoc()) {
+            if (demandChargingActive) batteryManagementService.returnToConfiguredControl(true);
+            demandChargingActive = false;
             return;
         }
         if (gridGuard != null && gridGuard.activeLeaseUntil(now) > now) return;
-        if (batteryManagementService.scheduleHoldTick()) {
+        if (batteryManagementService.demandHoldTick(plan.stopRsoc())) {
             if (!demandChargingActive) LogFilter.logInfo(getClass(),
-                    "Demand charging started: reserve may not survive until the next planned window (RSOC {}%).", status.getRsoc());
+                    "Demand charging started: reserve at risk within lookahead (RSOC {}%, stop at {}%).",
+                    status.getRsoc(), plan.stopRsoc());
             demandChargingActive = true;
+        } else {
+            demandChargingActive = false;
         }
     }
 
