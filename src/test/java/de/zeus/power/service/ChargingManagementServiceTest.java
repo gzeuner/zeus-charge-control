@@ -181,11 +181,11 @@ class ChargingManagementServiceTest {
         long now = System.currentTimeMillis();
         inject(service, "reserve", 20);
         when(scheduleRepo.findAll()).thenReturn(List.of());
-        when(bms.scheduleHoldTick()).thenReturn(true);
+        when(bms.demandHoldTick(anyInt())).thenReturn(true);
         var status = new de.zeus.power.model.BatteryStatusResponse();
         status.setRsoc(21);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
-        verify(bms).scheduleHoldTick();
+        verify(bms).demandHoldTick(anyInt());
         status.setRsoc(40);
         when(utils.projectRsocAt(anyLong(), eq(40), eq(bms))).thenReturn(34);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 60_000, status);
@@ -200,7 +200,7 @@ class ChargingManagementServiceTest {
         when(bms.isManualIdleActive()).thenReturn(false);
         when(bms.isForcedChargingActive()).thenReturn(true);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", System.currentTimeMillis(), status);
-        verify(bms, never()).scheduleHoldTick();
+        verify(bms, never()).demandHoldTick(anyInt());
     }
 
     @Test void demandChargingWaitsForGridGuardLeaseEvenBelowReserve() {
@@ -211,21 +211,65 @@ class ChargingManagementServiceTest {
         var status = new de.zeus.power.model.BatteryStatusResponse();
         status.setRsoc(5);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
-        verify(bms, never()).scheduleHoldTick();
+        verify(bms, never()).demandHoldTick(anyInt());
     }
 
     @Test void demandChargeHasHysteresisAboveItsStartThreshold() {
         long now = System.currentTimeMillis();
         inject(service, "reserve", 20);
         when(scheduleRepo.findAll()).thenReturn(List.of());
-        when(bms.scheduleHoldTick()).thenReturn(true);
+        when(bms.demandHoldTick(anyInt())).thenReturn(true);
         var status = new de.zeus.power.model.BatteryStatusResponse();
         status.setRsoc(24);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
         status.setRsoc(28);
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 60_000, status);
-        verify(bms, times(2)).scheduleHoldTick();
+        verify(bms, times(2)).demandHoldTick(anyInt());
         verify(bms, never()).resetToAutomaticMode(true);
+    }
+
+    @Test void distantCheapWindowDoesNotTriggerTopUpAt89Percent() {
+        long now = System.currentTimeMillis();
+        inject(service, "reserve", 20);
+        inject(service, "reserveBuffer", 5);
+        inject(service, "demandLookaheadMinutes", 120);
+        var future = new ChargingSchedule();
+        future.setStartTimestamp(now + 10 * 3_600_000L);
+        future.setEndTimestamp(now + 11 * 3_600_000L);
+        when(scheduleRepo.findAll()).thenReturn(List.of(future));
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+        status.setRsoc(89);
+        when(utils.projectRsocAt(anyLong(), eq(89), eq(bms))).thenReturn(83);
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
+
+        verify(utils).projectRsocAt(eq(now + 120 * 60_000L), eq(89), eq(bms));
+        verify(bms, never()).demandHoldTick(anyInt());
+    }
+
+    @Test void reserveBridgeStopsBelowSeasonalCeilingAndKeepsHysteresis() {
+        long now = System.currentTimeMillis();
+        inject(service, "reserve", 20);
+        inject(service, "reserveBuffer", 5);
+        inject(service, "demandLookaheadMinutes", 120);
+        when(scheduleRepo.findAll()).thenReturn(List.of());
+        when(utils.projectRsocAt(anyLong(), anyInt(), eq(bms)))
+                .thenAnswer(call -> (int) call.getArgument(1) - 8);
+        when(bms.demandHoldTick(anyInt())).thenReturn(true);
+        var status = new de.zeus.power.model.BatteryStatusResponse();
+
+        status.setRsoc(32); // 24% at the horizon: below the protected 25% floor
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now, status);
+        verify(bms).demandHoldTick(38); // 25% floor + 8% demand + 5% hysteresis
+
+        status.setRsoc(36); // reserve risk has cleared, but the bridge is not finished
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 60_000, status);
+        verify(bms, times(2)).demandHoldTick(38);
+
+        status.setRsoc(38);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "monitorDemandCharging", now + 120_000, status);
+        verify(bms).returnToConfiguredControl(true);
+        verify(bms, times(2)).demandHoldTick(anyInt());
     }
 
     @Test void reserveRiskOverridesPriceAndWeatherDeferral() {

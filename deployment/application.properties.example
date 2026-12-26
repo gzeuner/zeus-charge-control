@@ -69,6 +69,7 @@ tibber.authToken=${TIBBER_AUTH_TOKEN:}
 
 # Charging-plan behavior. Adjust these only if you want to tune the planner.
 scheduling.reserve.buffer.pct=${SCHEDULING_RESERVE_BUFFER_PCT:5}
+# Reserve check horizon, also when the next planned window lies farther ahead.
 scheduling.demand.lookahead.minutes=${SCHEDULING_DEMAND_LOOKAHEAD_MINUTES:120}
 scheduling.wait.min.savings.ct=${SCHEDULING_WAIT_MIN_SAVINGS_CT:1.0}
 scheduling.wait.min.savings.pct=${SCHEDULING_WAIT_MIN_SAVINGS_PCT:0.05}

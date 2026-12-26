@@ -655,11 +655,18 @@ public class BatteryManagementService {
     /** Planned-window hold tick. Returns true to keep holding; false to end hold. */
     public boolean scheduleHoldTick() { return applyHoldTick(true); }
 
+    /** Reserve bridge: use its own stop level without changing the seasonal charge ceiling. */
+    public boolean demandHoldTick(int stopRsoc) { return applyHoldTick(true, stopRsoc); }
+
     public synchronized boolean scheduleHoldTick(long expectedGeneration) {
         return expectedGeneration == controlGeneration && !manualIdleActive && applyHoldTick(true);
     }
 
     private synchronized boolean applyHoldTick(boolean scheduledWindow) {
+        return applyHoldTick(scheduledWindow, currentTargetStateOfCharge());
+    }
+
+    private synchronized boolean applyHoldTick(boolean scheduledWindow, int stopRsoc) {
         if (isBatteryNotConfigured()) return false;
         if (automaticHandbackPending) { resetToAutomaticMode(true); return false; }
         // A planned callback must not reassert control after an explicit user handback.
@@ -684,7 +691,7 @@ public class BatteryManagementService {
         }
 
         // RSOC cap
-        int targetRsoc = currentTargetStateOfCharge();
+        int targetRsoc = Math.min(currentTargetStateOfCharge(), Math.max(0, stopRsoc));
         if (rsoc >= targetRsoc) {
             returnToConfiguredControl(true);
             return false;

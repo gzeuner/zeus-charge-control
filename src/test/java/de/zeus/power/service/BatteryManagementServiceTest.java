@@ -256,6 +256,17 @@ class BatteryManagementServiceTest {
         });
     }
 
+    @Test void demandBridgeReleasesAtItsOwnStopLevelWhilePlannedWindowMayContinue() {
+        var status = (BatteryStatusResponse) org.springframework.test.util.ReflectionTestUtils
+                .getField(service, "cachedBatteryStatus");
+        status.setRsoc(35);
+        assertTrue(service.demandHoldTick(38));
+        status.setRsoc(38);
+        assertFalse(service.demandHoldTick(38));
+        assertFalse(service.isScheduleOwnerActive());
+        assertTrue(service.scheduleHoldTick(), "a planned cheap window still uses the seasonal ceiling");
+    }
+
     @Test void disablingNightProtectionDuringPvChargingReleasesOnlyTheNightOwner() {
         withCurrentNight(() -> {
             var status = enableModeControl();
