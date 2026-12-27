@@ -2599,45 +2599,182 @@ h1 {
   }
 }
 
+/* Compact charging plan inside the battery panel. */
 .adaptive-plan {
-  margin-top: 25px;
-  padding: 26px 28px;
+  position: relative;
+  margin: 0 0 20px;
+  border: 1px solid var(--battery-line);
+  border-radius: 12px;
+  background: #ffffff08;
+  color: var(--battery-text);
 }
-.adaptive-plan .panel-description {
-  margin: 5px 0 0;
-}
-.adaptive-plan-mode {
-  margin: 18px 0 0;
-  color: var(--text);
-  font-weight: 700;
-}
-.adaptive-plan-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+.adaptive-plan summary {
+  display: flex;
+  align-items: center;
   gap: 12px;
-  margin: 16px 0 0;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
 }
+.adaptive-plan summary::-webkit-details-marker {
+  display: none;
+}
+.adaptive-plan summary:focus-visible {
+  outline: 2px solid var(--battery-accent);
+  outline-offset: 3px;
+}
+.plan-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #ffffff0d;
+  color: var(--battery-accent);
+}
+.plan-summary {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.plan-summary strong {
+  font-size: 0.9rem;
+}
+.plan-summary > span {
+  font-size: 0.78rem;
+  color: var(--battery-muted);
+}
+.plan-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--battery-line);
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  color: var(--battery-accent);
+  white-space: nowrap;
+}
+.plan-chip[hidden],
+.planned-window-legend[hidden],
 .adaptive-plan-details[hidden] {
   display: none;
 }
+.plan-chevron {
+  color: var(--battery-muted);
+  font-size: 11px;
+  transition: transform 180ms ease;
+}
+.adaptive-plan[open] .plan-chevron {
+  transform: rotate(180deg);
+}
+.plan-expanded {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--battery-line);
+}
+.plan-expanded > p {
+  font-size: 0.8rem;
+  color: var(--battery-muted);
+  margin: 12px 0;
+}
+.adaptive-plan-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+}
 .adaptive-plan-details > div {
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--surface-muted);
+  padding: 10px;
+  border-radius: 8px;
+  background: #ffffff08;
+  min-width: 0;
 }
 .adaptive-plan-details dt {
-  color: var(--muted);
-  font-size: 0.85rem;
+  color: var(--battery-muted);
+  font-size: 0.75rem;
 }
 .adaptive-plan-details dd {
-  margin: 6px 0 0;
-  color: var(--text);
-  font-size: 1.15rem;
+  margin: 5px 0 0;
+  color: var(--battery-text);
+  font-size: 0.95rem;
   font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.planned-window-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin: 8px 0;
+}
+.planned-window-legend > span:first-child {
+  width: 18px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--plan-overlay);
+  border: 1px solid var(--chart-line);
+}
+:root {
+  --plan-overlay: #169b8130;
+}
+[data-theme="dark"] {
+  --plan-overlay: #83d9ce35;
+}
+[data-theme="energy"] {
+  --plan-overlay: #b7e59435;
+}
+[data-theme="solar"] {
+  --plan-overlay: #b77c2435;
+}
+[data-theme="ember"] {
+  --plan-overlay: #f3997335;
+}
+.energy-flow[data-flow="charging"] > div:last-child .flow-icon,
+.energy-flow[data-flow="discharging"] > div:last-child .flow-icon {
+  color: var(--battery-accent);
+  border-color: var(--battery-accent);
+  box-shadow: 0 0 14px #ffffff12;
+}
+.battery-panel {
+  background-image: linear-gradient(135deg, #ffffff08, transparent 55%);
 }
 @media (max-width: 640px) {
-  .adaptive-plan {
-    margin-top: 17px;
-    padding: 22px 16px;
+  .adaptive-plan summary {
+    gap: 8px;
+    padding: 10px;
   }
+  .adaptive-plan .plan-chip {
+    display: none;
+  }
+}
+
+@keyframes battery-status-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 #ffffff00;
+  }
+  50% {
+    box-shadow: 0 0 12px 2px #ffffff20;
+  }
+}
+.energy-flow[data-flow="charging"] > div:last-child .flow-icon,
+.energy-flow[data-flow="discharging"] > div:last-child .flow-icon {
+  animation: battery-status-glow 2.8s ease-in-out infinite;
+}
+
+/* Shared visual rhythm for live measurements and panel surfaces. */
+.capacity-value,
+.energy-value,
+.flow-copy strong,
+.target-line strong,
+.metric-value,
+.ring-inner p,
+.plan-chip {
+  font-variant-numeric: tabular-nums;
+}
+.panel:not(.battery-panel) {
+  box-shadow:
+    var(--shadow),
+    inset 0 1px 0 #ffffff08;
 }

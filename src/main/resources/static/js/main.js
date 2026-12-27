@@ -40,6 +40,7 @@ let datasets = {
     : [],
 };
 let statusData = null;
+let statusReceivedAt = 0;
 let actionBusy = false;
 let connected = false;
 let dirtyHours = false;
@@ -178,7 +179,13 @@ function connection(ok) {
         : t.batteryUnavailable
       : t.stale,
   );
-  if (!ok) renderSignals();
+  if (!ok) {
+    renderSignals();
+    renderAdaptivePlan();
+    charts.get("market-prices")?.update("none");
+    const legend = document.getElementById("plannedWindowLegend");
+    if (legend) legend.hidden = true;
+  }
   setControls();
 }
 function selectAction(id, selected) {
@@ -282,28 +289,74 @@ function renderStatus() {
   renderPriceSummary();
   setControls();
 }
+function serverNow() {
+  const reported = number(statusData?.serverTime);
+  return reported == null
+    ? Date.now()
+    : reported + (performance.now() - statusReceivedAt);
+}
+function planWindows() {
+  if (!connected || !statusData?.batteryAvailable) return [];
+  const plan = statusData.adaptivePlan;
+  const windows = plan?.active
+    ? plan.windows
+    : datasets["scheduled-charging-periods"];
+  return (Array.isArray(windows) ? windows : [])
+    .filter(
+      (w) =>
+        number(w.startTimestamp) != null &&
+        number(w.endTimestamp) > number(w.startTimestamp),
+    )
+    .sort((a, b) => a.startTimestamp - b.startTimestamp);
+}
 function renderAdaptivePlan() {
-  const plan =
-    connected && statusData?.batteryAvailable ? statusData.adaptivePlan : null;
-  document.getElementById("adaptivePlanDetails").hidden = !plan?.active;
+  const available = connected && statusData?.batteryAvailable;
+  const plan = available ? statusData.adaptivePlan : null;
+  const details = document.getElementById("adaptivePlanDetails");
+  const chip = document.getElementById("adaptivePlanChip");
+  details.hidden = !plan?.active;
+  chip.hidden = !plan?.active || number(plan.maximumSoc) == null;
   text(
     "adaptivePlanMode",
-    plan?.active ? t.adaptiveActive : t.adaptiveFallback,
+    !available
+      ? t.adaptiveUnavailable
+      : plan?.active
+        ? t.adaptiveActive
+        : t.adaptiveFallback,
+  );
+  const now = serverNow();
+  const windows = planWindows();
+  const current = windows.find(
+    (w) => w.startTimestamp <= now && w.endTimestamp > now,
+  );
+  const next = windows.find((w) => w.startTimestamp > now);
+  // Older payloads may only provide the next start. Never infer an active window from it.
+  const nextStart = number(plan?.nextWindowStart);
+  const nextLabel = current
+    ? t.adaptiveNow
+    : next
+      ? `${t.adaptiveNext}: ${dateTime(next.startTimestamp)} \u2013 ${dateTime(next.endTimestamp)}`
+      : nextStart != null && nextStart > now
+        ? `${t.adaptiveNext}: ${dateTime(nextStart)}`
+        : t.adaptiveNone;
+  text(
+    "adaptivePlanStatus",
+    !available
+      ? t.unknown
+      : plan?.active || windows.length
+        ? nextLabel
+        : t.adaptiveFallback,
   );
   if (!plan?.active) return;
+  text(
+    "adaptivePlanChip",
+    `${t.adaptiveLimit}: ${format(plan.maximumSoc, 0)} %`,
+  );
   text("adaptiveProjected", `${format(plan.plannedSoc, 0)} %`);
   text("adaptiveReference", `${format(plan.preferredSoc, 0)} %`);
   text("adaptiveLimit", `${format(plan.maximumSoc, 0)} %`);
   text("adaptiveReserve", `${format(plan.minimumSoc, 0)} %`);
-  const next = number(plan.nextWindowStart);
-  text(
-    "adaptiveNext",
-    next == null
-      ? t.adaptiveNone
-      : next <= Date.now()
-        ? t.adaptiveNow
-        : `${t.adaptiveNext}: ${dateTime(next)}`,
-  );
+  text("adaptiveNext", nextLabel);
 }
 function signal(id, value) {
   document.getElementById(id).dataset.signal = value;
@@ -332,6 +385,13 @@ function renderSignals() {
     "connectionState",
     !connected ? "error" : available ? "charging" : "waiting",
   );
+  document.querySelector(".energy-flow").dataset.flow = !available
+    ? "off"
+    : s.batteryCharging
+      ? "charging"
+      : s.batteryDischarging
+        ? "discharging"
+        : "off";
   signal(
     "batteryActivity",
     !available
@@ -525,6 +585,32 @@ function buildChartOptions() {
     },
   };
 }
+// Tint planned intervals over the price area, clipped to the visible time scale.
+const plannedWindowOverlay = {
+  id: "plannedWindowOverlay",
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea || !scales.x) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(chartArea.left, chartArea.top, chartArea.width, chartArea.height);
+    ctx.clip();
+    ctx.fillStyle = css("--plan-overlay");
+    for (const window of planWindows()) {
+      const left = Math.max(
+        chartArea.left,
+        scales.x.getPixelForValue(window.startTimestamp),
+      );
+      const right = Math.min(
+        chartArea.right,
+        scales.x.getPixelForValue(window.endTimestamp),
+      );
+      if (right > left)
+        ctx.fillRect(left, chartArea.top, right - left, chartArea.height);
+    }
+    ctx.restore();
+  },
+};
 function drawChart(view) {
   if (view.key !== activeTab) return;
   const container = document.getElementById(`${view.prefix}ChartContainer`);
@@ -533,6 +619,23 @@ function drawChart(view) {
     x: item.startTimestamp,
     y: displayedPrice(item),
   }));
+  const options = buildChartOptions();
+  if (view.key === "market-prices" && datasets[view.key].length) {
+    const starts = datasets[view.key]
+      .map((p) => number(p.startTimestamp))
+      .filter((v) => v != null);
+    const ends = datasets[view.key]
+      .map((p) => number(p.endTimestamp))
+      .filter((v) => v != null);
+    if (
+      starts.length &&
+      ends.length &&
+      Math.max(...ends) > Math.min(...starts)
+    ) {
+      options.scales.x.min = Math.min(...starts);
+      options.scales.x.max = Math.max(...ends);
+    }
+  }
   let chart = charts.get(view.key);
   const dataset = {
     data,
@@ -552,13 +655,14 @@ function drawChart(view) {
   if (!chart) {
     chart = new Chart(document.getElementById(`${view.prefix}Chart`), {
       type: view.type,
+      plugins: view.key === "market-prices" ? [plannedWindowOverlay] : [],
       data: { datasets: [dataset] },
-      options: buildChartOptions(),
+      options,
     });
     charts.set(view.key, chart);
   } else {
     chart.data.datasets[0] = dataset;
-    chart.options = buildChartOptions();
+    chart.options = options;
     chart.update("none");
     chart.resize();
   }
@@ -579,6 +683,19 @@ function renderData(view) {
   table.hidden = empty || !tableMode;
   document.getElementById(`${view.prefix}ChartContainer`).hidden =
     empty || tableMode;
+  if (view.key === "market-prices") {
+    const legend = document.getElementById("plannedWindowLegend");
+    legend.hidden =
+      empty ||
+      tableMode ||
+      !planWindows().some((w) =>
+        data.some(
+          (p) =>
+            p.startTimestamp < w.endTimestamp &&
+            p.endTimestamp > w.startTimestamp,
+        ),
+      );
+  }
   const button = document.getElementById(view.toggle);
   button.hidden = empty;
   button.setAttribute("aria-pressed", String(tableMode));
@@ -673,6 +790,7 @@ async function fetchStatus(force = false) {
     )
       throw new Error("Invalid status payload");
     statusData = data;
+    statusReceivedAt = performance.now();
     timeZone = data.timeZone;
     for (const view of views) {
       const key =

@@ -26,6 +26,8 @@ test("adaptive plan fits the dashboard and shows its direct-control limits", asy
   await expect(page.locator("#adaptivePlanMode")).toHaveText(
     "Adaptiver Ladeplan aktiv",
   );
+  await expect(page.locator("#adaptivePlanDetails")).toBeHidden();
+  await page.locator(".adaptive-plan summary").click();
   await expect(page.locator("#adaptivePlanDetails")).toBeVisible();
   await expect(page.locator("#adaptiveProjected")).toHaveText("76 %");
   await expect(page.locator("#adaptiveReference")).toHaveText("80 %");
