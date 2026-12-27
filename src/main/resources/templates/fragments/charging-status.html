@@ -198,6 +198,54 @@
               >
             </div>
           </div>
+          <details class="adaptive-plan">
+            <summary>
+              <span class="plan-icon" aria-hidden="true"
+                ><i class="fas fa-calendar-check"></i
+              ></span>
+              <span class="plan-summary">
+                <strong
+                  id="adaptivePlanMode"
+                  role="status"
+                  th:text="#{adaptive.kicker}"
+                  >Charging plan</strong
+                >
+                <span id="adaptivePlanStatus"></span>
+              </span>
+              <span id="adaptivePlanChip" class="plan-chip" hidden></span>
+              <i
+                class="fas fa-chevron-down plan-chevron"
+                aria-hidden="true"
+              ></i>
+            </summary>
+            <div class="plan-expanded">
+              <p th:text="#{adaptive.help}">
+                Charging windows based on price, demand and weather forecast.
+              </p>
+              <dl id="adaptivePlanDetails" class="adaptive-plan-details" hidden>
+                <div>
+                  <dt th:text="#{adaptive.projected}">Projected at plan end</dt>
+                  <dd id="adaptiveProjected">�</dd>
+                </div>
+                <div>
+                  <dt th:text="#{adaptive.reference}">Guideline</dt>
+                  <dd id="adaptiveReference">�</dd>
+                </div>
+                <div>
+                  <dt th:text="#{adaptive.limit}">Charging limit</dt>
+                  <dd id="adaptiveLimit">�</dd>
+                </div>
+                <div>
+                  <dt th:text="#{adaptive.reserve}">Safety reserve</dt>
+                  <dd id="adaptiveReserve">�</dd>
+                </div>
+                <div>
+                  <dt th:text="#{adaptive.nextLabel}">Charging window</dt>
+                  <dd id="adaptiveNext">�</dd>
+                </div>
+              </dl>
+            </div>
+          </details>
         </article>
         <div class="metrics-grid">
           <article class="metric-card panel">
@@ -619,6 +667,15 @@
           th:text="#{ui.empty}"
         >
           No data available yet.
+        </p>
+        <p
+          id="plannedWindowLegend"
+          class="planned-window-legend"
+          th:if="${prefix == 'marketPrices'}"
+          hidden
+        >
+          <span aria-hidden="true"></span
+          ><span th:text="#{adaptive.overlay}">Planned charging window</span>
         </p>
         <div class="chart-container" th:id="${prefix + 'ChartContainer'}">
           <canvas

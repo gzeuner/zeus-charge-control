@@ -53,6 +53,10 @@
             /*[[#{adaptive.fallback}]]*/ "Standard charging schedule active",
           adaptiveNext: /*[[#{adaptive.next}]]*/ "Next charging window",
           adaptiveNow: /*[[#{adaptive.now}]]*/ "Charging window active now",
+          adaptiveLimit: /*[[#{adaptive.limit}]]*/ "Charging limit",
+          adaptiveUnavailable:
+            /*[[#{adaptive.unavailable}]]*/ "Planning unavailable",
+          adaptiveWaiting: /*[[#{adaptive.next}]]*/ "Next window",
           adaptiveNone:
             /*[[#{adaptive.none}]]*/ "No grid charge currently needed",
           historyToday: /*[[#{history.today}]]*/ "Today",
@@ -230,45 +234,6 @@
             th:replace="~{fragments/charging-status :: controlSidebar}"
           ></aside>
         </div>
-        <section
-          class="panel adaptive-plan"
-          aria-labelledby="adaptivePlanTitle"
-        >
-          <div class="panel-header">
-            <div>
-              <p class="eyebrow" th:text="#{adaptive.kicker}">LADEPLAN</p>
-              <h2 id="adaptivePlanTitle" th:text="#{adaptive.title}">
-                Vorausschauende Netzladung
-              </h2>
-              <p class="panel-description" th:text="#{adaptive.help}">
-                Ladefenster aus Strompreis, Verbrauch und Wetterprognose.
-              </p>
-            </div>
-          </div>
-          <p id="adaptivePlanMode" class="adaptive-plan-mode" role="status"></p>
-          <dl id="adaptivePlanDetails" class="adaptive-plan-details" hidden>
-            <div>
-              <dt th:text="#{adaptive.projected}">Prognose</dt>
-              <dd id="adaptiveProjected">—</dd>
-            </div>
-            <div>
-              <dt th:text="#{adaptive.reference}">Richtwert</dt>
-              <dd id="adaptiveReference">—</dd>
-            </div>
-            <div>
-              <dt th:text="#{adaptive.limit}">Ladegrenze</dt>
-              <dd id="adaptiveLimit">—</dd>
-            </div>
-            <div>
-              <dt th:text="#{adaptive.reserve}">Sicherheitsreserve</dt>
-              <dd id="adaptiveReserve">—</dd>
-            </div>
-            <div>
-              <dt th:text="#{adaptive.nextLabel}">Ladefenster</dt>
-              <dd id="adaptiveNext">—</dd>
-            </div>
-          </dl>
-        </section>
         <section
           class="panel energy-history"
           aria-labelledby="energyHistoryTitle"
