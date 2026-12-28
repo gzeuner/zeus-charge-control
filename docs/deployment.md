@@ -113,10 +113,10 @@ Eine bestehende `application.properties` kann weiterverwendet werden. Alle folge
 |---|---|---|
 | `scheduling.grid-guard.mode` | `ACTIVE` | Erkennt bestätigte Netzladung entgegen der Ladeentscheidung und versucht ein kurzzeitiges AC-Ladelimit. `OBSERVE` protokolliert nur, `OFF` deaktiviert die Überwachung. Bestehende Site-Limits anderer Steuerungen werden nicht überschrieben; der Batteriebetriebsmodus wird nicht verändert. |
 | `battery.time-zone` | `Europe/Berlin` | Zeitzone für lokale Zeitstempel der Batterie. |
-| `scheduling.preview.pv-kwp` | `0` | Installierte PV-Leistung für die Vorschau des Netzladeziels. |
-| `scheduling.preview.household-watts` | `0` | Angenommene durchschnittliche Hauslast für dieselbe Vorschau. Beide Vorschauwerte müssen positiv sein. |
+| `scheduling.preview.pv-kwp` | `0` | Installierte PV-Leistung. Ein positiver Wert aktiviert mit Wetterdaten die Prognose im adaptiven Plan. `0` lässt diese Prognose aus. |
+| `scheduling.preview.household-watts` | `0` | Optionale feste Hauslast in Watt. `0` verwendet die gemessene Hauslast, mindestens `scheduling.adaptive.min.household.watts`. |
 
-Die Vorschau erscheint bei der Neuplanung im Log. Die konfigurierten Saisonziele steuern weiterhin den Ladevorgang. Für Wetterprognosen die vorhandenen Standortkoordinaten prüfen. Bei Ausfall von Open-Meteo verwendet Zeus eine passende Prognose bis zu drei Stunden nach dem letzten erfolgreichen Abruf. Danach entfällt die wetterbedingte Verschiebung.
+Die Vorschau erscheint bei der Neuplanung im Log. Im adaptiven Plan genügt eine positive PV-Leistung: eine vollständige Prognose senkt den Richtwert dieser Planung und verrechnet PV stundenweise mit der Hauslast. Die gespeicherten Saisonziele bleiben unverändert. Für Wetterprognosen die vorhandenen Standortkoordinaten prüfen. Bei Ausfall von Open-Meteo verwendet Zeus eine passende Prognose bis zu drei Stunden nach dem letzten erfolgreichen Abruf. Danach entfällt die wetterbedingte Verschiebung.
 
 Vor der Aktivierung von `ACTIVE` die Logmeldungen im Beobachtungsmodus prüfen. Das Limit gilt für den AC-Eingang des Batterie-Wechselrichters und kann auch AC-gekoppelte PV betreffen. Zeus erneuert es bei gemessenem PV-Überschuss nicht. Jedes gesetzte Limit läuft nach spätestens 30 Sekunden auf dem Gerät aus. Bereits gesetzte fremde Site-Limits verhindern einen neuen Eingriff. Die Sonnen-API bietet dafür getrennte Lese- und Schreibaufrufe. Bei weiteren schreibenden Steuerungen den Beobachtungsmodus verwenden.
 
@@ -137,7 +137,7 @@ The enabled quiet-hours state and pending handbacks persist in `data/night-idle.
 
 Existing private configuration remains usable. `scheduling.grid-guard.mode` defaults to `ACTIVE`; `OBSERVE` only logs and `OFF` disables the guard. Observe the installation before enabling interventions alongside other controllers. Existing third-party site limits are respected. Temporary AC limits expire on the device; they may also affect AC-coupled solar and are not renewed during measured solar surplus.
 
-`battery.time-zone` controls interpretation of battery timestamps. Positive `scheduling.preview.pv-kwp` and `scheduling.preview.household-watts` enable a grid-target preview, not automatic changes to seasonal targets. Weather failure falls back to a suitable cached forecast for up to three hours, then ordinary price/demand planning.
+`battery.time-zone` controls interpretation of battery timestamps. A positive `scheduling.preview.pv-kwp` supplies the forecast. A complete forecast lowers the adaptive guideline for that plan and credits solar hour by hour. `scheduling.preview.household-watts` is optional; zero uses the measured household load, at least `scheduling.adaptive.min.household.watts`. Stored seasonal targets stay unchanged. Weather failure falls back to a suitable cached forecast for up to three hours, then ordinary price/demand planning.
 
 ## Private Konfiguration / Private configuration
 

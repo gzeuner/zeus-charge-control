@@ -10,14 +10,26 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Chooses grid-charge windows over a continuous price horizon. The seasonal target is a soft
- * terminal preference; the reserve and the configured seasonal grid-charge ceiling stay hard.
+ * Chooses grid-charge windows over a continuous price horizon. The seasonal target is a terminal
+ * preference; the reserve and the configured seasonal grid-charge ceiling stay hard. When expected
+ * solar cannot cover the gap and the household load, missing energy is worth more, so moderately
+ * expensive hours are bought. Among those hours the cheapest sufficient set is still chosen.
+ * A negative {@code expectedSolarW} means solar is unknown and the flat shortfall price applies.
+ * Hourly {@link SolarInterval}s credit PV on that hour only, so a later sunny hour cannot hide
+ * the drain of a dark hour. Surplus PV is counted up to the seasonal ceiling.
  */
 @Component
 public class AdaptiveChargingPlanner {
     public record PriceSlot(long start, long end, double marketCtPerKwh, double totalCtPerKwh) {}
+    /** Expected PV power over {@code [start, end)}. Watts already include the yield factor. */
+    public record SolarInterval(long start, long end, double watts) {}
     public record Request(long now, int rsoc, int preferredSoc, int maximumSoc, int minimumSoc, double capacityWh,
-                          double householdW, double chargeW, double efficiency, List<PriceSlot> prices) {}
+                          double householdW, double chargeW, double efficiency, List<PriceSlot> prices,
+                          double expectedSolarW, List<SolarInterval> solar) {
+        public Request {
+            solar = solar == null ? List.of() : List.copyOf(solar);
+        }
+    }
     public record Plan(List<PriceSlot> windows, int projectedSoc, double projectedCostCt,
                        int preferredSoc, int maximumSoc, int minimumSoc, long horizonEnd) {}
 
@@ -27,6 +39,9 @@ public class AdaptiveChargingPlanner {
     private int horizonHours = 12;
     @Value("${scheduling.adaptive.shortfall.ct-per-kwh:40}")
     private double shortfallCtPerKwh = 40;
+    /** Extra weight on uncovered energy. 1.5 turns a fully uncovered gap into 2.5× the flat price. */
+    @Value("${scheduling.adaptive.scarce-solar.boost:1.5}")
+    private double scarceSolarBoost = 1.5;
     @Value("${scheduling.adaptive.start.cost.ct:0.5}")
     private double startCostCt = 0.5;
 
@@ -40,7 +55,7 @@ public class AdaptiveChargingPlanner {
                 || input.minimumSoc() < 0 || input.minimumSoc() >= input.maximumSoc()
                 || input.preferredSoc() < input.minimumSoc() || input.preferredSoc() > input.maximumSoc()
                 || input.maximumSoc() > 100 || !Double.isFinite(input.householdW())
-                || input.householdW() < 0) return Optional.empty();
+                || input.householdW() < 0 || !Double.isFinite(input.expectedSolarW())) return Optional.empty();
 
         long horizon = input.now() + Math.max(1, Math.min(36, horizonHours)) * 3_600_000L;
         var ordered = input.prices().stream().filter(p -> p.end() > input.now())
@@ -61,6 +76,7 @@ public class AdaptiveChargingPlanner {
         }
         if (slots.size() < 2 || slots.getFirst().start() > input.now() + 60_000L
                 || coveredUntil - input.now() < 2 * 3_600_000L) return Optional.empty();
+        double terminalShortfallCt = terminalShortfallCtPerKwh(input, coveredUntil);
 
         int count = slots.size();
         double[][][] cost = new double[count + 1][100 * SOC_STEPS_PER_PERCENT + 1][2];
@@ -74,19 +90,20 @@ public class AdaptiveChargingPlanner {
         for (int i = 0; i < count; i++) {
             var slot = slots.get(i);
             double hours = (slot.end() - slot.start()) / 3_600_000.0;
-            double demandWh = input.householdW() * hours;
+            double pvWh = photovoltaicWh(input, slot.start(), slot.end());
             for (int soc = 0; soc <= input.maximumSoc() * SOC_STEPS_PER_PERCENT; soc++) {
                 for (int wasOn = 0; wasOn <= 1; wasOn++) {
                     if (!Double.isFinite(cost[i][soc][wasOn])) continue;
                     for (int on = 0; on <= 1; on++) {
-                        double availableWh = soc * input.capacityWh() / (100.0 * SOC_STEPS_PER_PERCENT) - demandWh;
-                        double headroomWh = input.maximumSoc() * input.capacityWh() / 100.0 - availableWh;
+                        double socWh = soc * input.capacityWh() / (100.0 * SOC_STEPS_PER_PERCENT);
+                        double maxWh = input.maximumSoc() * input.capacityWh() / 100.0;
+                        double naturalWh = socWh + pvWh - input.householdW() * hours;
                         double gridWh = on == 1
-                                ? Math.max(0, Math.min(input.chargeW() * hours, headroomWh / input.efficiency()))
+                                ? Math.max(0, Math.min(input.chargeW() * hours,
+                                (maxWh - naturalWh) / input.efficiency()))
                                 : 0;
                         if (on == 1 && gridWh < 1) continue;
-                        double endingWh = Math.min(input.maximumSoc() * input.capacityWh() / 100.0,
-                                availableWh + gridWh * input.efficiency());
+                        double endingWh = Math.min(maxWh, naturalWh + gridWh * input.efficiency());
                         if (endingWh < input.minimumSoc() * input.capacityWh() / 100.0) continue;
                         int endingSoc = (int) Math.floor(100.0 * SOC_STEPS_PER_PERCENT * endingWh
                                 / input.capacityWh() + 1e-9);
@@ -110,7 +127,7 @@ public class AdaptiveChargingPlanner {
         for (int soc = input.minimumSoc() * SOC_STEPS_PER_PERCENT;
              soc <= input.maximumSoc() * SOC_STEPS_PER_PERCENT; soc++) {
             for (int on = 0; on <= 1; on++) {
-                double score = cost[count][soc][on] + Math.max(0, shortfallCtPerKwh)
+                double score = cost[count][soc][on] + terminalShortfallCt
                         * (input.preferredSoc() * SOC_STEPS_PER_PERCENT - soc) * input.capacityWh()
                         / (100_000.0 * SOC_STEPS_PER_PERCENT);
                 if (score < best) {
@@ -136,5 +153,42 @@ public class AdaptiveChargingPlanner {
                 (int) Math.round(bestSoc / (double) SOC_STEPS_PER_PERCENT),
                 cost[count][bestSoc][bestOn], input.preferredSoc(), input.maximumSoc(),
                 input.minimumSoc(), coveredUntil));
+    }
+
+    /**
+     * Flat shortfall price when solar is unknown. When solar is known, energy the forecast cannot
+     * cover is worth {@code 1 + boost × uncovered fraction}. Price spikes above that value are
+     * still refused, and cheaper hours remain preferable inside the dynamic program.
+     * Hourly intervals supply the solar energy when they are present. A single average is used
+     * only for this terminal value and is never spread across the hours.
+     */
+    private double terminalShortfallCtPerKwh(Request input, long horizonEnd) {
+        double base = Math.max(0, shortfallCtPerKwh);
+        if (input.expectedSolarW() < 0) return base;
+        double hours = Math.max(1.0, (horizonEnd - input.now()) / 3_600_000.0);
+        double loadWh = Math.max(0, input.householdW()) * hours;
+        double gapWh = Math.max(0, input.preferredSoc() - input.rsoc()) * input.capacityWh() / 100.0;
+        double needWh = loadWh + gapWh;
+        if (needWh <= 1) return base;
+        double solarWh = input.solar().isEmpty()
+                ? Math.max(0, input.expectedSolarW()) * hours
+                : photovoltaicWh(input, input.now(), horizonEnd);
+        double uncovered = Math.min(1.0, Math.max(0, needWh - solarWh) / needWh);
+        return base * (1 + Math.max(0, scarceSolarBoost) * uncovered);
+    }
+
+    /** PV watt-hours overlapping {@code [start, end)}. Unknown solar and an empty series contribute nothing. */
+    private double photovoltaicWh(Request input, long start, long end) {
+        if (input.expectedSolarW() < 0 || input.solar().isEmpty() || end <= start) return 0;
+        double wattHours = 0;
+        for (SolarInterval slice : input.solar()) {
+            if (slice == null || !Double.isFinite(slice.watts()) || slice.watts() <= 0 || slice.end() <= slice.start()) {
+                continue;
+            }
+            long from = Math.max(start, slice.start());
+            long to = Math.min(end, slice.end());
+            if (to > from) wattHours += slice.watts() * (to - from) / 3_600_000.0;
+        }
+        return wattHours;
     }
 }

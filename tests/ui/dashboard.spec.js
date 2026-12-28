@@ -440,11 +440,92 @@ test("WCAG accessibility checks pass in all themes and in the confirmation dialo
   expect(results.violations).toEqual([]);
 });
 
+test("controls read as buttons on phone, tablet, laptop and desktop", async ({
+  page,
+}) => {
+  await openDashboard(page);
+  const selectors = [
+    "#automaticBtn",
+    "#modeBtn",
+    "#chargingBtn",
+    "#market-prices-tab",
+    "#scheduled-charging-periods-tab",
+    "#cheapest-periods-tab",
+    "#historyPrevious",
+    "#historyNext",
+    "#refreshStatus",
+    "#saveNightWindowBtn",
+    "#nightChargingBtn",
+    ".view-toggle",
+    ".wb-modes button",
+    ".app-footer a",
+    ".toolbar-control",
+    ".price-mode-control",
+  ];
+  for (const selector of selectors) {
+    const locator = page.locator(selector).first();
+    await expect(locator, selector).toBeVisible();
+    const box = await locator.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return {
+        cursor: style.cursor,
+        border: Number.parseFloat(style.borderTopWidth),
+        height: rect.height,
+        disabled: el.matches(":disabled"),
+      };
+    });
+    if (!box.disabled) expect(box.cursor, selector).toBe("pointer");
+    expect(box.border, selector).toBeGreaterThanOrEqual(1);
+    expect(box.height, selector).toBeGreaterThanOrEqual(24);
+  }
+  const retry = await page.locator("#retryStatus").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      border: Number.parseFloat(style.borderTopWidth),
+      cursor: style.cursor,
+      background: style.backgroundColor,
+    };
+  });
+  expect(retry.border).toBeGreaterThanOrEqual(1);
+  expect(retry.cursor).toBe("pointer");
+  expect(retry.background).not.toBe("rgba(0, 0, 0, 0)");
+  const select = await page.locator("#themeSelector").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { appearance: style.appearance, image: style.backgroundImage };
+  });
+  expect(select.appearance).toBe("none");
+  expect(select.image).not.toBe("none");
+  if (await page.locator(".rail-link").first().isVisible()) {
+    const rail = await page
+      .locator(".rail-link")
+      .first()
+      .evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          border: Number.parseFloat(style.borderTopWidth),
+          cursor: style.cursor,
+          height: el.getBoundingClientRect().height,
+        };
+      });
+    expect(rail.cursor).toBe("pointer");
+    expect(rail.border).toBeGreaterThanOrEqual(1);
+    expect(rail.height).toBeGreaterThanOrEqual(40);
+  }
+  await page.locator("#cheapest-periods-tab").click();
+  await expect(page.locator("#cheapest-periods-tab")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.locator("#historyPrevious").click();
+  await expect(page.locator("#historyDate")).not.toHaveText("");
+});
+
 test("layout fits narrow phones, tablets and desktop without page overflow", async ({
   page,
 }) => {
   await openDashboard(page);
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 390, 768, 834, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))

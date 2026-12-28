@@ -427,11 +427,39 @@ public class ChargingManagementService {
         if (capacityWh <= 0 || safetyFloor >= seasonalTarget) return false;
 
         int preferred = seasonalTarget;
+        // Negative solar means "unknown": keep the flat shortfall price. Winter without a forecast
+        // is treated as no PV, so the guideline is worth more than a sunny-day preference.
+        // A forecast supplies one interval per hour. Those intervals are applied on their own
+        // hour, so a sunny hour cannot hide the drain of a dark hour.
+        double expectedSolarW = -1;
+        List<AdaptiveChargingPlanner.SolarInterval> solar = List.of();
         if (weatherForecastService != null && weatherForecastService.isEnabled() && previewPvKwp > 0) {
-            var forecast = weatherForecastService.previewGridTarget(System.currentTimeMillis(), seasonalTarget,
+            long forecastNow = System.currentTimeMillis();
+            var forecast = weatherForecastService.previewGridTarget(forecastNow, seasonalTarget,
                     safetyFloor, capacityWh, previewPvKwp, householdW);
             if (forecast.isEmpty()) return false;
             preferred = Math.max(safetyFloor + 1, Math.min(seasonalTarget, forecast.get()));
+            var intervals = weatherForecastService.expectedPvIntervals(forecastNow, previewPvKwp);
+            if (intervals != null && intervals.isPresent() && !intervals.get().isEmpty()) {
+                solar = intervals.get().stream()
+                        .map(slice -> new AdaptiveChargingPlanner.SolarInterval(
+                                slice.start(), slice.end(), slice.watts()))
+                        .toList();
+                double energyWh = 0;
+                double coveredHours = 0;
+                for (var slice : solar) {
+                    double sliceHours = Math.max(0, slice.end() - slice.start()) / 3_600_000.0;
+                    energyWh += Math.max(0, slice.watts()) * sliceHours;
+                    coveredHours += sliceHours;
+                }
+                expectedSolarW = coveredHours > 0 ? energyWh / coveredHours : 0;
+            } else {
+                expectedSolarW = weatherForecastService.expectedPvWatts(forecastNow, previewPvKwp).orElse(0.0);
+            }
+        } else if (seasonalTargetStateOfChargeService != null
+                && seasonalTargetStateOfChargeService.getCurrentSeasonMode()
+                == SeasonalTargetStateOfChargeService.SeasonMode.WINTER) {
+            expectedSolarW = 0;
         }
 
         long now = System.currentTimeMillis();
@@ -444,7 +472,8 @@ public class ChargingManagementService {
             if (batteryProperties != null && batteryProperties.getGridImportLimitWatts() > 0)
                 chargeWatts = Math.min(chargeWatts, batteryProperties.getGridImportLimitWatts());
             var request = new AdaptiveChargingPlanner.Request(now, status.getRsoc(), preferred,
-                    seasonalTarget, safetyFloor, capacityWh, householdW, chargeWatts, adaptiveEfficiency, slots);
+                    seasonalTarget, safetyFloor, capacityWh, householdW, chargeWatts, adaptiveEfficiency, slots,
+                    expectedSolarW, solar);
             var proposed = adaptiveChargingPlanner.plan(request);
             if (proposed.isEmpty()) return false;
 

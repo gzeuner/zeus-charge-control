@@ -92,10 +92,17 @@ scheduling.grid-guard.mode=${SCHEDULING_GRID_GUARD_MODE:ACTIVE}
 scheduling.adaptive.enabled=${SCHEDULING_ADAPTIVE_ENABLED:true}
 scheduling.adaptive.horizon.hours=${SCHEDULING_ADAPTIVE_HORIZON_HOURS:12}
 scheduling.adaptive.shortfall.ct-per-kwh=${SCHEDULING_ADAPTIVE_SHORTFALL_CT_PER_KWH:40}
+# Raises the value of energy solar cannot cover. 1.5 makes a fully uncovered gap worth 2.5× the shortfall price.
+# Winter without a forecast counts as no solar. Set 0 to keep the flat shortfall price in every season.
+scheduling.adaptive.scarce-solar.boost=${SCHEDULING_ADAPTIVE_SCARCE_SOLAR_BOOST:1.5}
 scheduling.adaptive.start.cost.ct=${SCHEDULING_ADAPTIVE_START_COST_CT:0.5}
 scheduling.adaptive.min.household.watts=${SCHEDULING_ADAPTIVE_MIN_HOUSEHOLD_WATTS:300}
-# Set actual site values to enable forecast-based grid-target preview; zero disables that preview.
+# Installed PV power in kWp. With weather enabled and coordinates set, a positive value lets
+# the adaptive plan lower its guideline and credit forecast PV hour by hour.
+# Zero leaves that forecast out. Stored seasonal targets stay as configured.
 scheduling.preview.pv-kwp=${SCHEDULING_PREVIEW_PV_KWP:0}
+# Optional fixed household load in watts. Zero uses the measured consumption,
+# at least scheduling.adaptive.min.household.watts.
 scheduling.preview.household-watts=${SCHEDULING_PREVIEW_HOUSEHOLD_WATTS:0}
 
 # Weather-aware charging uses the public Open-Meteo API; no API token is required.

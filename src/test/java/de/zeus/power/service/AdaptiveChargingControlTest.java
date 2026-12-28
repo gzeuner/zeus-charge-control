@@ -99,6 +99,7 @@ class AdaptiveChargingControlTest {
         when(weather.isEnabled()).thenReturn(true);
         when(weather.previewGridTarget(anyLong(), anyInt(), anyInt(), anyDouble(), anyDouble(), anyDouble()))
                 .thenReturn(Optional.of(80));
+        when(weather.expectedPvWatts(anyLong(), anyDouble())).thenReturn(Optional.of(180.0));
         var slot = new AdaptiveChargingPlanner.PriceSlot(start, start + 3_600_000L, 20, 40);
         var plan = new AdaptiveChargingPlanner.Plan(List.of(slot), 75, 120, 80, 90, 25, slot.end());
         when(planner.plan(any())).thenReturn(Optional.of(plan));
@@ -121,6 +122,7 @@ class AdaptiveChargingControlTest {
         assertEquals(90, request.getValue().maximumSoc());
         assertEquals(450, request.getValue().householdW());
         assertEquals(40, request.getValue().prices().getFirst().totalCtPerKwh());
+        assertEquals(180, request.getValue().expectedSolarW());
 
         ReflectionTestUtils.invokeMethod(manager, "tryAdaptivePlan", prices.findAll(), 90);
         assertEquals(1, stored.size(), "replanning must not duplicate an unchanged window");
@@ -171,6 +173,76 @@ class AdaptiveChargingControlTest {
         assertFalse(state.active());
         assertTrue(stored.isEmpty());
     }
+    @Test
+    void winterWithoutForecastTreatsSolarAsUnavailable() {
+        when(weather.isEnabled()).thenReturn(false);
+        when(seasonal.getCurrentSeasonMode())
+                .thenReturn(SeasonalTargetStateOfChargeService.SeasonMode.WINTER);
+        long start = System.currentTimeMillis() + 120_000L;
+        var slot = new AdaptiveChargingPlanner.PriceSlot(start, start + 3_600_000L, 20, 40);
+        when(planner.plan(any())).thenReturn(Optional.of(new AdaptiveChargingPlanner.Plan(
+                List.of(slot), 80, 100, 90, 90, 25, slot.end())));
+        when(prices.findAll()).thenReturn(List.of(price(slot)));
+
+        boolean used = Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(manager,
+                "tryAdaptivePlan", prices.findAll(), 90));
+
+        assertTrue(used);
+        var request = ArgumentCaptor.forClass(AdaptiveChargingPlanner.Request.class);
+        verify(planner).plan(request.capture());
+        assertEquals(0, request.getValue().expectedSolarW());
+        assertTrue(request.getValue().solar().isEmpty());
+        assertEquals(90, request.getValue().preferredSoc());
+    }
+
+    @Test
+    void summerWithoutForecastLeavesSolarUnknown() {
+        when(weather.isEnabled()).thenReturn(false);
+        when(seasonal.getCurrentSeasonMode())
+                .thenReturn(SeasonalTargetStateOfChargeService.SeasonMode.SUMMER);
+        long start = System.currentTimeMillis() + 120_000L;
+        var slot = new AdaptiveChargingPlanner.PriceSlot(start, start + 3_600_000L, 20, 40);
+        when(planner.plan(any())).thenReturn(Optional.of(new AdaptiveChargingPlanner.Plan(
+                List.of(slot), 70, 100, 90, 90, 25, slot.end())));
+        when(prices.findAll()).thenReturn(List.of(price(slot)));
+
+        ReflectionTestUtils.invokeMethod(manager, "tryAdaptivePlan", prices.findAll(), 90);
+
+        var request = ArgumentCaptor.forClass(AdaptiveChargingPlanner.Request.class);
+        verify(planner).plan(request.capture());
+        assertEquals(-1, request.getValue().expectedSolarW());
+        assertTrue(request.getValue().solar().isEmpty());
+        assertEquals(90, request.getValue().preferredSoc());
+    }
+
+    @Test
+    void forecastPassesEachSolarHourIntoThePlanner() {
+        set("previewPvKwp", 8.0);
+        when(weather.isEnabled()).thenReturn(true);
+        when(weather.previewGridTarget(anyLong(), anyInt(), anyInt(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(Optional.of(80));
+        long start = System.currentTimeMillis();
+        var dark = new WeatherForecastService.PvSlice(start, start + 3_600_000L, 0);
+        var sunny = new WeatherForecastService.PvSlice(start + 3_600_000L, start + 7_200_000L, 1_800);
+        when(weather.expectedPvIntervals(anyLong(), anyDouble())).thenReturn(Optional.of(List.of(dark, sunny)));
+        long slotStart = start + 120_000L;
+        var slot = new AdaptiveChargingPlanner.PriceSlot(slotStart, slotStart + 3_600_000L, 20, 40);
+        when(planner.plan(any())).thenReturn(Optional.of(new AdaptiveChargingPlanner.Plan(
+                List.of(slot), 80, 100, 80, 90, 25, slot.end())));
+        when(prices.findAll()).thenReturn(List.of(price(slot)));
+
+        boolean used = Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(manager,
+                "tryAdaptivePlan", prices.findAll(), 90));
+
+        assertTrue(used);
+        var request = ArgumentCaptor.forClass(AdaptiveChargingPlanner.Request.class);
+        verify(planner).plan(request.capture());
+        assertEquals(2, request.getValue().solar().size());
+        assertEquals(0, request.getValue().solar().get(0).watts());
+        assertEquals(1_800, request.getValue().solar().get(1).watts());
+        assertEquals(900, request.getValue().expectedSolarW());
+    }
+
     @Test
     void displayedNextWindowSkipsWindowsThatHaveEnded() {
         long now = System.currentTimeMillis();

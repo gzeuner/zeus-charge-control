@@ -14,6 +14,8 @@ import org.springframework.web.client.RestTemplate;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -176,5 +178,46 @@ public class WeatherForecastService {
         int headroom = (int) Math.floor(100 * Math.max(0, balance) / capacityWh);
         int beforeSun = reserve + (int) Math.ceil(100 * deficit / capacityWh);
         return Optional.of(Math.min(seasonal, Math.max(beforeSun, seasonal - headroom)));
+    }
+
+    /** Expected PV power for one forecast slice. Watts already include the 0.75 yield factor. */
+    public record PvSlice(long start, long end, double watts) {}
+
+    /**
+     * Hourly expected PV over the configured lookahead.
+     * Same yield model as {@link #previewGridTarget}: kWp × W/m² × 0.75.
+     * Empty when weather is off or the forecast is incomplete.
+     * Each slice stands alone, so a dark hour stays at zero watts.
+     */
+    public Optional<List<PvSlice>> expectedPvIntervals(long now, double pvKwp) {
+        if (!isEnabled() || pvKwp <= 0) return Optional.empty();
+        var hours = snapshot(now);
+        long start = now;
+        var slices = new ArrayList<PvSlice>();
+        for (int i = 0; i < lookaheadHours; i++) {
+            long end = (Math.floorDiv(start, HOUR) + 1) * HOUR;
+            Hour h = hours.get(end);
+            if (h == null || h.radiation < 0) return Optional.empty();
+            slices.add(new PvSlice(start, end, Math.max(0, pvKwp * h.radiation * 0.75)));
+            start = end;
+        }
+        return slices.isEmpty() ? Optional.empty() : Optional.of(List.copyOf(slices));
+    }
+
+    /**
+     * Mean expected PV power over the configured lookahead, in watts.
+     * Empty when weather is off or the forecast is incomplete.
+     */
+    public Optional<Double> expectedPvWatts(long now, double pvKwp) {
+        return expectedPvIntervals(now, pvKwp).map(slices -> {
+            double energyWh = 0;
+            double coveredMs = 0;
+            for (PvSlice slice : slices) {
+                double span = slice.end() - slice.start();
+                energyWh += slice.watts() * span / HOUR;
+                coveredMs += span;
+            }
+            return coveredMs <= 0 ? null : energyWh / (coveredMs / HOUR);
+        });
     }
 }

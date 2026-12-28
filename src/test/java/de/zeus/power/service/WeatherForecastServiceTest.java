@@ -76,6 +76,13 @@ class WeatherForecastServiceTest {
         when(http.getForObject(any(URI.class), eq(String.class))).thenReturn(json)
                 .thenThrow(new ResourceAccessException("offline"));
         assertEquals(Optional.of(53), weather.previewGridTarget(now, 70, 20, 10000, 4, 350));
+        assertEquals(1200.0, weather.expectedPvWatts(now, 4).orElseThrow(), 0.1);
+        var slices = weather.expectedPvIntervals(now, 4).orElseThrow();
+        assertEquals(2, slices.size());
+        assertEquals(now, slices.getFirst().start());
+        assertEquals(now + 3_600_000L, slices.getFirst().end());
+        assertEquals(1200.0, slices.getFirst().watts(), 0.1);
+        assertEquals(1200.0, slices.get(1).watts(), 0.1);
         assertEquals(Optional.of(53), weather.previewGridTarget(now + 3_600_000, 70, 20, 10000, 4, 350));
         assertTrue(weather.previewGridTarget(now + 14_400_000, 70, 20, 10000, 4, 350).isEmpty());
     }

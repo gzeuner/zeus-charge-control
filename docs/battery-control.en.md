@@ -2,7 +2,7 @@
 
 [Deutsch](battery-control.md) · [Documentation index](README.md)
 
-Updated: 11 December 2026.
+Updated: 28 December 2026.
 
 ## Operating modes
 
@@ -27,7 +27,7 @@ Manual mode can leave a persistent setpoint on the battery if the control host l
 
 ## Price preference and reserve demand
 
-Cheaper periods are preferred only when the projected reserve plus buffer remains adequate and remaining charging windows can deliver enough usable energy. Planning considers recent discharge, current household demand minus solar production, historical consumption, charging efficiency and actual interval durations. Gaps between windows are included and overlapping windows are not counted twice.
+Cheaper periods are preferred only when the projected reserve plus buffer remains adequate and remaining charging windows can deliver enough usable energy. Planning considers recent discharge, current household demand minus solar production, historical consumption, charging efficiency and actual interval durations. Gaps between windows are included and overlapping windows are not counted twice. When a forecast shows that solar cannot cover household load and the gap to the seasonal guideline, that missing energy is valued higher, so moderately expensive grid hours are used. The cheapest sufficient hours are still chosen, and prices above that raised value are refused. Winter without a weather forecast is treated as no solar. A forecast that covers the gap keeps the lower fair-weather value, so sunny periods do not buy dear grid energy. Hourly forecast slices are applied one hour at a time, and surplus is counted up to the seasonal ceiling. A dark hour keeps the full household load even when a later hour is sunny.
 
 The state-of-charge monitor can request demand charging outside a planned window, even without price data, when reserve is already low or projected to be at risk before the next charge. Without a plan, the configurable demand horizon applies. After reserve recovery, control returns to the configured automatic/night policy. A second buffer reduces repeated starting/stopping. The seasonal target remains the grid-charge upper bound; night protection does not apply that grid target to available solar charging.
 
@@ -45,7 +45,7 @@ Battery power limits apply to the battery. Wallbox `POWER` mode can independentl
 
 Waiting for solar requires acceptable cloud cover, sufficient radiation, reserve and usable time left to complete grid charging. The currently sunny hour is included. Deteriorating forecasts cancel the deferral. Waiting remains bounded by the original charging window and does not slide indefinitely.
 
-Missing coordinates, unavailable or stale forecasts fall back to ordinary price/demand planning. Explicit manual charging does not wait for weather or cheaper prices. The optional `previewGridTarget` is a forecast preview and does not automatically change the seasonal target.
+Missing coordinates, unavailable or stale forecasts fall back to ordinary price/demand planning. Explicit manual charging does not wait for weather or cheaper prices. A complete forecast lowers the adaptive guideline for that plan and supplies solar hour by hour. The stored seasonal targets stay unchanged. Without the adaptive plan, the same preview is only logged.
 
 ## Configuration
 

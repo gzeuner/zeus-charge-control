@@ -1,6 +1,6 @@
 # Abhängigkeiten und Lizenzen / Dependencies and licences · 4.0.0
 
-Stand / Updated: 2026-12-11. [Übersicht / Index](README.md).
+Stand / Updated: 2026-12-28. [Übersicht / Index](README.md).
 
 ## Grundlage / Baseline
 
@@ -11,29 +11,29 @@ These versions describe the checked project contents, based on the Maven artifac
 | Komponente / Component        | Version                 | Lizenz / Licence                                   |
 | ----------------------------- | ----------------------- | -------------------------------------------------- |
 | Zeus Charge Control           | 4.0.0                   | Apache-2.0                                         |
-| Spring Boot / Spring Data JPA | 4.2.0                   | Apache-2.0                                         |
-| Spring Framework              | 7.1.0                   | Apache-2.0                                         |
-| Jackson core/databind         | 3.1.8                   | Apache-2.0                                         |
-| Apache Tomcat                 | 11.0.27                 | Apache-2.0                                         |
+| Spring Boot / Spring Data JPA | 4.2.1                   | Apache-2.0                                         |
+| Spring Framework              | 7.1.1                   | Apache-2.0                                         |
+| Jackson core/databind         | 3.1.9                   | Apache-2.0                                         |
+| Apache Tomcat                 | 11.0.30                 | Apache-2.0                                         |
 | Apache HttpClient             | 5.6.5                   | Apache-2.0                                         |
-| Hibernate ORM                 | 7.4.15.Final            | Apache-2.0, according to the resolved artifact POM |
+| Hibernate ORM                 | 7.4.18.Final            | Apache-2.0, according to the resolved artifact POM |
 | H2                            | 2.5.252                 | MPL-2.0 / EPL-1.0                                  |
 | Thymeleaf                     | 3.1.7.RELEASE           | Apache-2.0                                         |
 | Spring Retry                  | 2.0.13                  | Apache-2.0                                         |
 | Bootstrap CSS / JS            | 5.3.9                   | MIT                                                |
 | Font Awesome Free             | 7.3.1                   | CSS: MIT; font: SIL OFL 1.1                        |
-| Chart.js                      | 4.6.2                   | MIT                                                |
+| Chart.js                      | 4.6.3                   | MIT                                                |
 | Luxon                         | 3.7.2                   | MIT                                                |
 | chartjs-adapter-luxon         | 1.3.1                   | MIT                                                |
 | Roboto font                   | 3.009; local v47 subset | SIL OFL 1.1                                        |
 | Maven Enforcer                | 3.7.0                   | Apache-2.0; build tool / Build-Werkzeug            |
-| Playwright                    | 1.65.1                  | Apache-2.0; development only / nur Entwicklung     |
+| Playwright                    | 1.66.1                  | Apache-2.0; development only / nur Entwicklung     |
 | axe Playwright                | 4.14.1                  | MPL-2.0; development only / nur Entwicklung        |
-| Prettier                      | 3.10.1                  | MIT; development only / nur Entwicklung            |
+| Prettier                      | 3.10.3                  | MIT; development only / nur Entwicklung            |
 
-Die Übersicht nennt zentrale Java-Komponenten; sie ersetzt nicht die vollständigen Lizenzhinweise der einzelnen Artefakte. Die unveränderte H2-Abhängigkeit wird ohne Gewähr bereitgestellt; ihre Original-Lizenz enthält die vollständigen Bedingungen und Haftungshinweise.
+Die Übersicht nennt zentrale Java-Komponenten; sie ersetzt nicht die vollständigen Lizenzhinweise der einzelnen Artefakte. Die unveränderte H2-Abhängigkeit wird ohne Gewähr bereitgestellt; ihre Original-Lizenz enthält die vollständigen Bedingungen und Haftungshinweise. Die Oberfläche verwendet nur diese bereits geprüften Bibliotheken. Es kommt keine weitere UI-Komponente hinzu. Apache-2.0- und MIT-Code, SIL-OFL-Schriften sowie unveränderte MPL-2.0-/EPL-Bibliotheken dürfen in diesem Apache-2.0-Projekt mit ihren Originalhinweisen ausgeliefert werden. GPL-Komponenten werden nicht eingebunden.
 
-This table lists key Java components, not every transitive artifact. The unmodified H2 dependency is provided without warranties; its original licence contains the full terms and liability notices.
+This table lists key Java components, not every transitive artifact. The unmodified H2 dependency is provided without warranties; its original licence contains the full terms and liability notices. The interface uses only these already reviewed libraries. No further UI component was added. Apache-2.0 and MIT code, SIL OFL fonts, and unmodified MPL-2.0/EPL libraries may be shipped in this Apache-2.0 project together with their original notices. GPL components are not included.
 
 ## Browser-Dateien und Schriften / Browser assets and fonts
 
